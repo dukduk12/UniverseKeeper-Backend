@@ -1,0 +1,78 @@
+services:
+  db:
+    image: postgres:16
+    container_name: story_postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=1234
+      - POSTGRES_DB=postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: always
+
+  neo4j:
+    image: neo4j:latest
+    container_name: story_neo4j
+    ports:
+      - "7474:7474" # HTTP (Web Console)
+      - "7687:7687" # Bolt (Python Client)
+    environment:
+      - NEO4J_AUTH=neo4j/test1234
+      - NEO4J_PLUGINS=["apoc"]
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+      - neo4j_import:/var/lib/neo4j/import
+      - neo4j_plugins:/plugins
+    restart: always
+
+  chroma:
+    image: chromadb/chroma:latest
+    container_name: story_chroma
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/chroma/data
+    environment:
+      - IS_PERSISTENT=TRUE
+      - PERSISTENT_DIR=/chroma/data
+    restart: always
+
+  api-server:
+    build: .
+    container_name: story_api_server
+    ports:
+      - "8001:8000"
+    environment:
+      - DATABASE_URL=postgresql+psycopg://postgres:1234@db:5432/postgres
+      - JWT_SECRET_KEY=universe_jwt_key
+      - JWT_ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=60
+      - REFRESH_TOKEN_EXPIRE_DAYS=14
+      - NEO4J_URI=bolt://story_neo4j:7687
+      - NEO4J_USERNAME=neo4j
+      - NEO4J_PASSWORD=test1234
+      - CHROMA_HOST=story_chroma
+      - CHROMA_PORT=8000
+      - GRAPHRAG_API_KEY=${GRAPHRAG_API_KEY}
+      - LANGCHAIN_TRACING_V2=${LANGCHAIN_TRACING_V2}
+      - LANGCHAIN_API_KEY=${LANGCHAIN_API_KEY}
+      - LANGCHAIN_PROJECT=${LANGCHAIN_PROJECT}
+      - LANGCHAIN_ENDPOINT=${LANGCHAIN_ENDPOINT}
+    volumes:
+      - ./cache:/app/cache
+    depends_on:
+      - db
+      - neo4j
+      - chroma
+    restart: always
+
+volumes:
+  postgres_data:
+  neo4j_data:
+  neo4j_logs:
+  neo4j_import:
+  neo4j_plugins:
+  chroma_data:
