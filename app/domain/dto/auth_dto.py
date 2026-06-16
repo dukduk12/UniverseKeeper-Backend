@@ -1,4 +1,11 @@
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr
+
+
+class EmailSendRequest(BaseModel):
+    email: EmailStr
+    purpose: Literal["SIGNUP", "PASSWORD_RESET"]
 
 
 class LoginRequest(BaseModel):
@@ -23,6 +30,7 @@ class RefreshTokenResponse(BaseModel):
 
 class PasswordResetRequest(BaseModel):
     email: EmailStr
+    code: str
     new_password: str
 
 

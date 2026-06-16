@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.infra.db.base import Base
 from app.infra.db.session import engine
 from app.infra.db.models.user_model import UserModel
+from app.infra.db.models.email_verification_model import EmailVerificationModel
 
 # Existing routers
 from app.interface.api.v1.auth_router import router as auth_router
