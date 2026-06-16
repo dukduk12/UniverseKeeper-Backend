@@ -22,11 +22,6 @@ class FileIngestResult(BaseModel):
     relationships_count: int
     loaded_success: bool
 
-class IngestTextRequest(BaseModel):
-    file_name: str
-    text: str
-    mode: str = "all"  # "graph" (Neo4j only), "vector" (ChromaDB only), or "all"
-
 def get_ingest_use_case() -> IngestDocumentUseCase:
     return IngestDocumentUseCase()
 
@@ -53,25 +48,6 @@ async def ingest_workspace_file(
         )
     except HTTPException as he:
         raise he
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-@router.post("/workspace/ingest/text", response_model=FileIngestResult, tags=["Workspace"])
-async def ingest_workspace_text(
-    payload: IngestTextRequest,
-    use_case: IngestDocumentUseCase = Depends(get_ingest_use_case)
-):
-    try:
-        file_bytes = payload.text.encode("utf-8")
-        res = use_case.execute(payload.file_name, file_bytes, mode=payload.mode)
-        
-        return FileIngestResult(
-            file_name=payload.file_name,
-            chunks_count=res["chunks_count"],
-            entities_count=res["entities_count"],
-            relationships_count=res["relationships_count"],
-            loaded_success=res["loaded_success"]
-        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
