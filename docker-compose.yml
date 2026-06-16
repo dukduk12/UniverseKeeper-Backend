@@ -69,6 +69,20 @@ services:
       - chroma
     restart: always
 
+  frontend:
+    build: .
+    container_name: story_frontend
+    ports:
+      - "8501:8501"
+    command: ["streamlit", "run", "app.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
+    environment:
+      - BACKEND_URL=http://api-server:8000
+    volumes:
+      - ./cache:/app/cache
+    depends_on:
+      - api-server
+    restart: always
+
 volumes:
   postgres_data:
   neo4j_data:

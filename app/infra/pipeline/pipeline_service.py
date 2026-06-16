@@ -165,7 +165,7 @@ def chunk_text_node(state: PipelineState) -> Dict[str, Any]:
     print(f"[Node: chunk_text] Created {len(chunks)} chunks.")
     return {"chunks": chunks}
 
-def extract_graph_node(state: PipelineState) -> Dict[str, Any]:
+def extract_graph_node(state: PipelineState, progress_callback=None) -> Dict[str, Any]:
     """Node: Loops through chunks and calls LLM to extract graph. Uses local caching."""
     settings = load_settings()
     api_key = os.environ.get("GRAPHRAG_API_KEY") or app_settings.GRAPHRAG_API_KEY
@@ -199,7 +199,10 @@ def extract_graph_node(state: PipelineState) -> Dict[str, Any]:
     
     print(f"[Node: extract_graph] Processing {len(chunks)} chunks...")
     for i, chunk in enumerate(chunks):
+        if progress_callback:
+            progress_callback(i, len(chunks))
         # Check cache
+
         cache_file = get_cache_path(chunk, system_prompt, cache_dir)
         if os.path.exists(cache_file):
             with open(cache_file, "r", encoding="utf-8") as f:

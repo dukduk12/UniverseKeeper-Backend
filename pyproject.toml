@@ -51,5 +51,5 @@ dependencies = [
     "pyyaml>=6.0.3",
     "chromadb>=0.6.0",
     "python-multipart>=0.0.7",
+    "streamlit>=1.41.0",
 ]
-
