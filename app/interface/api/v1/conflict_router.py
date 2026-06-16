@@ -64,19 +64,6 @@ class ConflictCheckResponse(BaseModel):
     is_conflict: bool
     conflicts: List[ChunkConflictReport]
 
-class EntityDetailDTO(BaseModel):
-    name: str
-    type: str
-    description: str
-
-class RelationshipDTO(BaseModel):
-    source: str
-    target: str
-    description: str
-
-class EntityContextResponse(BaseModel):
-    entity: Optional[EntityDetailDTO] = None
-    relationships: List[RelationshipDTO] = Field(default_factory=list)
 
 class VectorSearchResultDTO(BaseModel):
     id: str
@@ -256,59 +243,6 @@ async def check_uploaded_file_conflict_stream(
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
-@router.get("/entities", response_model=List[str], tags=["Conflict"])
-def get_entities(
-    conflict_repo: IConflictRepository = Depends(get_conflict_repo)
-):
-    try:
-        return conflict_repo.get_existing_entities()
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get("/entities/{entity_name}", response_model=EntityContextResponse, tags=["Conflict"])
-def get_entity_details(
-    entity_name: str,
-    conflict_repo: IConflictRepository = Depends(get_conflict_repo)
-):
-    try:
-        context = conflict_repo.query_graph_context([entity_name])
-        entities = context.get("entities", [])
-        relationships = context.get("relationships", [])
-        
-        entity_dto = None
-        if entities:
-            e = entities[0]
-            entity_dto = EntityDetailDTO(
-                name=e["name"],
-                type=e["type"],
-                description=e["description"]
-            )
-            
-        rel_dtos = [
-            RelationshipDTO(
-                source=r["source"],
-                target=r["target"],
-                description=r["description"]
-            )
-            for r in relationships
-        ]
-        
-        return EntityContextResponse(entity=entity_dto, relationships=rel_dtos)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get("/entities/{entity_name}/subgraph", response_model=GraphData, tags=["Conflict"])
-def get_entity_subgraph(
-    entity_name: str,
-    conflict_repo: IConflictRepository = Depends(get_conflict_repo)
-):
-    try:
-        subgraph = conflict_repo.query_subgraph([entity_name])
-        return subgraph
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.get("/vector/search", response_model=List[VectorSearchResultDTO], tags=["Conflict"])

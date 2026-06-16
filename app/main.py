@@ -13,6 +13,7 @@ from app.interface.api.v1.user_router import router as user_router
 # New routers and repositories
 from app.interface.api.v1.workspace_router import router as workspace_router
 from app.interface.api.v1.conflict_router import router as conflict_router, conflict_repo
+from app.interface.api.v1.graph_router import router as graph_router
 
 app = FastAPI(title="UniverseKeeper API", version="1.0.0")
 
@@ -44,6 +45,7 @@ app.include_router(auth_router, prefix="/api/v1/auth", tags=["Auth"])
 app.include_router(user_router, prefix="/api/v1/users", tags=["Users"])
 app.include_router(workspace_router, prefix="/api/v1", tags=["Workspace"])
 app.include_router(conflict_router, prefix="/api/v1", tags=["Conflict"])
+app.include_router(graph_router, prefix="/api/v1", tags=["Graph"])
 
 @app.get("/")
 def read_root():
@@ -51,3 +53,4 @@ def read_root():
         "status": "healthy",
         "service": "UniverseKeeper Backend Server"
     }
+
