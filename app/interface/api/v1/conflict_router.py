@@ -65,24 +65,8 @@ class ConflictCheckResponse(BaseModel):
     conflicts: List[ChunkConflictReport]
 
 
-class VectorSearchResultDTO(BaseModel):
-    id: str
-    text: str
-    distance: float
-    metadata: Dict[str, Any] = Field(default_factory=dict)
-
-class ResetRequest(BaseModel):
-    vector_db: bool
-    graph_db: bool
-
-class ResetResponse(BaseModel):
-    vector_db_reset: bool
-    graph_db_reset: bool
-    message: str
-
 
 # --- API Endpoints ---
-
 @router.post("/conflict/check", response_model=ConflictCheckResponse, tags=["Conflict"])
 async def check_uploaded_file_conflict(
     file: UploadFile = File(...),
@@ -150,8 +134,6 @@ async def check_uploaded_file_conflict(
         raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
-
 @router.post("/conflict/check/stream", tags=["Conflict"])
 async def check_uploaded_file_conflict_stream(
     file: UploadFile = File(...),
@@ -241,59 +223,3 @@ async def check_uploaded_file_conflict_stream(
             yield f"data: {json.dumps({'progress': 100, 'status': f'Error: {str(e)}', 'data': {'file_name': file.filename, 'checked_chunks': 0, 'is_conflict': False, 'conflicts': []}})}\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
-
-
-
-
-@router.get("/vector/search", response_model=List[VectorSearchResultDTO], tags=["Conflict"])
-def search_vector_db(
-    query: str = Query(..., description="Query text to search for"),
-    n_results: int = Query(3, description="Number of results to retrieve"),
-    vector_repo: IVectorRepository = Depends(get_vector_repo)
-):
-    try:
-        results = vector_repo.query_similar(query, n_results)
-        return [
-            VectorSearchResultDTO(
-                id=res["id"],
-                text=res["text"],
-                distance=res["distance"],
-                metadata=res["metadata"]
-            )
-            for res in results
-        ]
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post("/system/reset", response_model=ResetResponse, tags=["Conflict"])
-def reset_system(
-    request: ResetRequest,
-    conflict_repo: IConflictRepository = Depends(get_conflict_repo),
-    vector_repo: IVectorRepository = Depends(get_vector_repo)
-):
-    try:
-        vector_reset = False
-        graph_reset = False
-        
-        if request.vector_db:
-            if hasattr(vector_repo, "delete_all"):
-                vector_repo.delete_all()
-                vector_reset = True
-            else:
-                raise HTTPException(status_code=500, detail="Vector repository does not support delete_all")
-                
-        if request.graph_db:
-            if hasattr(conflict_repo, "delete_all"):
-                conflict_repo.delete_all()
-                graph_reset = True
-            else:
-                raise HTTPException(status_code=500, detail="Graph repository does not support delete_all")
-                
-        return ResetResponse(
-            vector_db_reset=vector_reset,
-            graph_db_reset=graph_reset,
-            message="Database reset successful."
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
