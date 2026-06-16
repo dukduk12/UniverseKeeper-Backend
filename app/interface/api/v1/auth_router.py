@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import InvalidTokenException, UnauthorizedException
 from app.core.security import decode_token
 from app.domain.dto.auth_dto import (
+    EmailSendRequest,
     LoginRequest,
     MessageResponse,
     PasswordResetRequest,
@@ -40,6 +41,11 @@ def get_current_user(
 
     service = UserService(db)
     return service.get_current_user(user_id)
+
+
+@router.post("/email/send", response_model=MessageResponse)
+def send_verification_email(request: EmailSendRequest, db: Session = Depends(get_db)):
+    return UserService(db).send_verification_email(request)
 
 
 @router.post("/login", response_model=TokenResponse)

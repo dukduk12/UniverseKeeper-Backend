@@ -37,3 +37,13 @@ class InvalidTokenException(HTTPException):
             detail="유효하지 않은 토큰입니다.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+class InvalidVerificationCodeException(HTTPException):
+    def __init__(self):
+        super().__init__(status_code=status.HTTP_400_BAD_REQUEST, detail="인증 코드가 유효하지 않거나 만료되었습니다.")
+
+
+class EmailSendFailedException(HTTPException):
+    def __init__(self):
+        super().__init__(status_code=status.HTTP_502_BAD_GATEWAY, detail="이메일 발송에 실패했습니다.")

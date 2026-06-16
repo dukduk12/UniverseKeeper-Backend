@@ -5,6 +5,7 @@ class SignupRequest(BaseModel):
     email: EmailStr
     password: str
     user_name: str
+    code: str
 
 
 class UserUpdateRequest(BaseModel):
