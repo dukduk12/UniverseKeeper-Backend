@@ -20,7 +20,7 @@ class IConflictRepository(ABC):
 
 class IVectorRepository(ABC):
     @abstractmethod
-    def query_similar(self, query_text: str, n_results: int = 3) -> List[Dict[str, Any]]:
+    def query_similar(self, query_text: str, n_results: int = 3, work_id: Optional[int] = None) -> List[Dict[str, Any]]:
         """Queries the vector store for semantically similar raw text chunks."""
         pass
 

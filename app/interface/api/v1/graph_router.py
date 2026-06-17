@@ -7,6 +7,8 @@ from app.domain.conflict.repository_interfaces import IConflictRepository
 from app.infra.conflict.neo4j_repository import Neo4jRepository
 from app.domain.conflict.models import GraphData
 from app.infra.db.session import get_db
+from app.domain.dto.user_dto import UserResponse
+from app.interface.api.v1.auth_router import get_current_user
 
 router = APIRouter()
 conflict_repo = Neo4jRepository()
@@ -39,10 +41,19 @@ class EntityContextResponse(BaseModel):
 @router.get("/entities", response_model=List[str], tags=["Graph"])
 def get_entities(
     work_id: Optional[int] = None,
-    conflict_repo: IConflictRepository = Depends(get_conflict_repo)
+    current_user: UserResponse = Depends(get_current_user),
+    conflict_repo: IConflictRepository = Depends(get_conflict_repo),
+    db: Session = Depends(get_db)
 ):
     try:
+        if work_id is not None:
+            from app.infra.db.models.work_model import WorkModel
+            work = db.query(WorkModel).filter(WorkModel.id == work_id, WorkModel.user_id == current_user.user_id).first()
+            if not work:
+                raise HTTPException(status_code=403, detail="Access denied to this work.")
         return conflict_repo.get_existing_entities(work_id=work_id)
+    except HTTPException as he:
+        raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -51,9 +62,16 @@ def get_entities(
 def get_entity_details(
     entity_name: str,
     work_id: Optional[int] = None,
-    conflict_repo: IConflictRepository = Depends(get_conflict_repo)
+    current_user: UserResponse = Depends(get_current_user),
+    conflict_repo: IConflictRepository = Depends(get_conflict_repo),
+    db: Session = Depends(get_db)
 ):
     try:
+        if work_id is not None:
+            from app.infra.db.models.work_model import WorkModel
+            work = db.query(WorkModel).filter(WorkModel.id == work_id, WorkModel.user_id == current_user.user_id).first()
+            if not work:
+                raise HTTPException(status_code=403, detail="Access denied to this work.")
         context = conflict_repo.query_graph_context([entity_name], work_id=work_id)
         entities = context.get("entities", [])
         relationships = context.get("relationships", [])
@@ -83,6 +101,8 @@ def get_entity_details(
         ]
         
         return EntityContextResponse(entity=entity_dto, relationships=rel_dtos)
+    except HTTPException as he:
+        raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -91,11 +111,20 @@ def get_entity_details(
 def get_entity_subgraph(
     entity_name: str,
     work_id: Optional[int] = None,
-    conflict_repo: IConflictRepository = Depends(get_conflict_repo)
+    current_user: UserResponse = Depends(get_current_user),
+    conflict_repo: IConflictRepository = Depends(get_conflict_repo),
+    db: Session = Depends(get_db)
 ):
     try:
+        if work_id is not None:
+            from app.infra.db.models.work_model import WorkModel
+            work = db.query(WorkModel).filter(WorkModel.id == work_id, WorkModel.user_id == current_user.user_id).first()
+            if not work:
+                raise HTTPException(status_code=403, detail="Access denied to this work.")
         subgraph = conflict_repo.query_subgraph([entity_name], work_id=work_id)
         return subgraph
+    except HTTPException as he:
+        raise he
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -104,7 +133,10 @@ class SystemResetRequest(BaseModel):
     graph_db: bool
 
 @router.post("/system/reset", tags=["System"])
-async def system_reset(req: SystemResetRequest):
+async def system_reset(
+    req: SystemResetRequest,
+    current_user: UserResponse = Depends(get_current_user)
+):
     try:
         if req.graph_db:
             from app.infra.conflict.neo4j_repository import Neo4jRepository
@@ -131,9 +163,12 @@ class WorkDTO(BaseModel):
     description: Optional[str] = None
 
 @router.get("/works", response_model=List[WorkDTO], tags=["Workspace"])
-def get_works(db: Session = Depends(get_db)):
+def get_works(
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     from app.infra.db.models.work_model import WorkModel
-    works = db.query(WorkModel).order_by(WorkModel.id.desc()).all()
+    works = db.query(WorkModel).filter(WorkModel.user_id == current_user.user_id).order_by(WorkModel.id.desc()).all()
     return [
         WorkDTO(
             id=w.id,

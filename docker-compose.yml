@@ -45,6 +45,7 @@ services:
     container_name: story_api_server
     ports:
       - "8001:8000"
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     environment:
       - DATABASE_URL=postgresql+psycopg://postgres:1234@db:5432/postgres
       - JWT_SECRET_KEY=universe_jwt_key
@@ -63,6 +64,7 @@ services:
       - LANGCHAIN_ENDPOINT=${LANGCHAIN_ENDPOINT}
     volumes:
       - ./cache:/app/cache
+      - ./app:/app/app
     depends_on:
       - db
       - neo4j
@@ -79,6 +81,8 @@ services:
       - BACKEND_URL=http://api-server:8000
     volumes:
       - ./cache:/app/cache
+      - ./app.py:/app/app.py
+      - ./app:/app/app
     depends_on:
       - api-server
     restart: always

@@ -14,6 +14,12 @@ load_dotenv()
 # Backend API Configuration
 BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8001")
 
+def get_headers():
+    token = st.session_state.get("access_token")
+    if token:
+        return {"Authorization": f"Bearer {token}"}
+    return {}
+
 # Set Page Configuration
 st.set_page_config(
     page_title="UniverseKeeper 설정 충돌 검출기",
@@ -199,6 +205,48 @@ st.sidebar.image("https://img.icons8.com/nolan/96/crystal-ball.png", width=80)
 st.sidebar.markdown("<h2 style='text-align: center;'>UniverseKeeper</h2>", unsafe_allow_html=True)
 st.sidebar.write("---")
 
+# Authentication UI in Sidebar
+if "access_token" not in st.session_state:
+    st.sidebar.subheader("🔑 로그인")
+    login_email = st.sidebar.text_input("이메일", value="test@example.com")
+    login_password = st.sidebar.text_input("비밀번호", value="testpassword", type="password")
+    
+    if st.sidebar.button("로그인", key="sidebar_login_btn", type="primary", use_container_width=True):
+        try:
+            resp = requests.post(
+                f"{BACKEND_URL}/api/v1/auth/login",
+                json={"email": login_email, "password": login_password}
+            )
+            if resp.status_code == 200:
+                res_data = resp.json()
+                st.session_state["access_token"] = res_data["access_token"]
+                
+                # Fetch user details
+                me_resp = requests.get(
+                    f"{BACKEND_URL}/api/v1/auth/me",
+                    headers={"Authorization": f"Bearer {res_data['access_token']}"}
+                )
+                if me_resp.status_code == 200:
+                    st.session_state["user_name"] = me_resp.json()["user_name"]
+                st.sidebar.success("로그인 성공!")
+                st.rerun()
+            else:
+                st.sidebar.error("로그인 실패: 이메일 또는 비밀번호를 확인해주세요.")
+        except Exception as e:
+            st.sidebar.error(f"연결 에러: {e}")
+            
+    st.sidebar.write("---")
+    st.warning("⚠️ 서비스를 이용하려면 로그인을 진행해 주세요.")
+    st.stop()
+else:
+    st.sidebar.markdown(f"🟢 **{st.session_state.get('user_name', '사용자')}**님 로그인 중")
+    if st.sidebar.button("로그아웃", key="sidebar_logout_btn", use_container_width=True):
+        st.session_state.pop("access_token", None)
+        st.session_state.pop("user_name", None)
+        st.rerun()
+
+st.sidebar.write("---")
+
 page = st.sidebar.radio(
     "메뉴 선택",
     [
@@ -218,7 +266,8 @@ if st.sidebar.button("🗑️ Graph DB (Neo4j) 초기화", key="sidebar_reset_gr
     try:
         resp = requests.post(
             f"{BACKEND_URL}/api/v1/system/reset",
-            json={"vector_db": False, "graph_db": True}
+            json={"vector_db": False, "graph_db": True},
+            headers=get_headers()
         )
         if resp.status_code == 200:
             st.sidebar.success("Graph DB가 초기화되었습니다.")
@@ -232,7 +281,8 @@ if st.sidebar.button("🗑️ Vector DB (ChromaDB) 초기화", key="sidebar_rese
     try:
         resp = requests.post(
             f"{BACKEND_URL}/api/v1/system/reset",
-            json={"vector_db": True, "graph_db": False}
+            json={"vector_db": True, "graph_db": False},
+            headers=get_headers()
         )
         if resp.status_code == 200:
             st.sidebar.success("Vector DB가 초기화되었습니다.")
@@ -292,7 +342,7 @@ if page == "🌿 초기 세계관 설정 적재":
                                 "genre": genre,
                                 "description": description
                             }
-                            resp = requests.post(f"{BACKEND_URL}/api/v1/workspace/ingest", files=files, data=data)
+                            resp = requests.post(f"{BACKEND_URL}/api/v1/workspace/ingest", files=files, data=data, headers=get_headers())
                             if resp.status_code != 200:
                                 st.error(f"서버 에러가 발생했습니다: {resp.text}")
                             else:
@@ -329,7 +379,7 @@ if page == "🌿 초기 세계관 설정 적재":
                     
                     try:
                         # Use requests to iterate over the streaming SSE response.
-                        r = requests.post(f"{BACKEND_URL}/api/v1/workspace/ingest/stream", files=files, data=data, stream=True)
+                        r = requests.post(f"{BACKEND_URL}/api/v1/workspace/ingest/stream", files=files, data=data, headers=get_headers(), stream=True)
                         
                         if r.status_code != 200:
                             st.error(f"서버 에러가 발생했습니다: {r.text}")
@@ -372,7 +422,7 @@ elif page == "🔮 회차별 설정 충돌 검증":
     # Fetch works for selection
     works_list = []
     try:
-        r_works = requests.get(f"{BACKEND_URL}/api/v1/works")
+        r_works = requests.get(f"{BACKEND_URL}/api/v1/works", headers=get_headers())
         if r_works.status_code == 200:
             works_list = r_works.json()
     except Exception as e:
@@ -423,7 +473,7 @@ elif page == "🔮 회차별 설정 충돌 검증":
                 
                 try:
                     # Call streaming conflict check
-                    r = requests.post(f"{BACKEND_URL}/api/v1/conflict/check/stream", files=files, data=data, stream=True)
+                    r = requests.post(f"{BACKEND_URL}/api/v1/conflict/check/stream", files=files, data=data, headers=get_headers(), stream=True)
                     
                     if r.status_code != 200:
                         st.error(f"서버 에러가 발생했습니다: {r.text}")
@@ -470,19 +520,15 @@ elif page == "🔮 회차별 설정 충돌 검증":
             if st.button("🌱 이 회차를 세계관 DB에 안전하게 적재"):
                 with st.spinner("DB 적재 중..."):
                     try:
-                        f_bytes = report_state["text"].encode("utf-8")
-                        files = {
-                            'file': (f"{report_state['title']}.txt", f_bytes, "text/plain")
-                        }
                         data = {
-                            "title": f"{selected_work_title} - {report_state['title']}",
-                            "genre": selected_work_genre,
-                            "description": f"Episode Ingested: {report_state['title']}. Original work ID: {selected_work_id}"
+                            "work_id": str(selected_work_id),
+                            "title": report_state["title"],
+                            "content": report_state["text"]
                         }
                         resp = requests.post(
-                            f"{BACKEND_URL}/api/v1/workspace/ingest",
-                            files=files,
-                            data=data
+                            f"{BACKEND_URL}/api/v1/episode/ingest",
+                            data=data,
+                            headers=get_headers()
                         )
                         if resp.status_code == 200:
                             st.success("🎉 성공적으로 Neo4j 및 ChromaDB에 스토리가 로드되었습니다!")
@@ -550,19 +596,15 @@ elif page == "🔮 회차별 설정 충돌 검증":
                 
                 with st.spinner("충돌 해결안 동기화 중..."):
                     try:
-                        f_bytes = resolved_text.encode("utf-8")
-                        files = {
-                            'file': (f"{report_state['title']}_resolved.txt", f_bytes, "text/plain")
-                        }
                         data = {
-                            "title": f"{selected_work_title} - {report_state['title']} (Resolved)",
-                            "genre": selected_work_genre,
-                            "description": f"Resolved Episode Ingested: {report_state['title']}. Original work ID: {selected_work_id}"
+                            "work_id": str(selected_work_id),
+                            "title": report_state["title"],
+                            "content": resolved_text
                         }
                         resp = requests.post(
-                            f"{BACKEND_URL}/api/v1/workspace/ingest",
-                            files=files,
-                            data=data
+                            f"{BACKEND_URL}/api/v1/episode/ingest",
+                            data=data,
+                            headers=get_headers()
                         )
                         if resp.status_code == 200:
                             st.success("🎉 충돌 해결 및 DB 적재 완료!")
@@ -578,8 +620,31 @@ elif page == "🔍 지식 그래프 탐색":
     st.markdown("<div class='main-title'>지식 그래프 탐색</div>", unsafe_allow_html=True)
     st.markdown("<div class='subtitle'>Neo4j에 로드된 세계관의 핵심 개체들과 그 유기적인 관계를 시각적으로 탐색합니다.</div>", unsafe_allow_html=True)
 
+    # Fetch works for selection
+    works_list = []
     try:
-        r = requests.get(f"{BACKEND_URL}/api/v1/entities")
+        r_works = requests.get(f"{BACKEND_URL}/api/v1/works", headers=get_headers())
+        if r_works.status_code == 200:
+            works_list = r_works.json()
+    except Exception as e:
+        pass
+        
+    selected_work_id = None
+    selected_work_title = ""
+    
+    if works_list:
+        work_names = [w["title"] for w in works_list]
+        selected_work_title = st.selectbox("대상 작품(워크스페이스) 선택 *", work_names, key="graph_work_select")
+        
+        selected_work = next((w for w in works_list if w["title"] == selected_work_title), None)
+        if selected_work:
+            selected_work_id = selected_work["id"]
+    else:
+        st.warning("⚠️ 등록된 작품이 없습니다. 먼저 '초기 세계관 설정 적재' 메뉴에서 작품을 생성해주세요.")
+        st.stop()
+
+    try:
+        r = requests.get(f"{BACKEND_URL}/api/v1/entities", params={"work_id": selected_work_id}, headers=get_headers())
         if r.status_code == 200:
             entities = r.json()
         else:
@@ -597,8 +662,8 @@ elif page == "🔍 지식 그래프 탐색":
         
         if selected_entity:
             try:
-                detail_resp = requests.get(f"{BACKEND_URL}/api/v1/entities/{selected_entity}")
-                subgraph_resp = requests.get(f"{BACKEND_URL}/api/v1/entities/{selected_entity}/subgraph")
+                detail_resp = requests.get(f"{BACKEND_URL}/api/v1/entities/{selected_entity}", params={"work_id": selected_work_id}, headers=get_headers())
+                subgraph_resp = requests.get(f"{BACKEND_URL}/api/v1/entities/{selected_entity}/subgraph", params={"work_id": selected_work_id}, headers=get_headers())
                 
                 if detail_resp.status_code == 200:
                     detail_data = detail_resp.json()
@@ -639,6 +704,29 @@ elif page == "📂 벡터 DB 원문 탐색":
     st.markdown("<div class='main-title'>벡터 DB 원문 탐색</div>", unsafe_allow_html=True)
     st.markdown("<div class='subtitle'>ChromaDB에 조각나서 보관된 실제 소스 텍스트 단락들을 시맨틱 검색합니다.</div>", unsafe_allow_html=True)
 
+    # Fetch works for selection
+    works_list = []
+    try:
+        r_works = requests.get(f"{BACKEND_URL}/api/v1/works", headers=get_headers())
+        if r_works.status_code == 200:
+            works_list = r_works.json()
+    except Exception as e:
+        pass
+        
+    selected_work_id = None
+    selected_work_title = ""
+    
+    if works_list:
+        work_names = [w["title"] for w in works_list]
+        selected_work_title = st.selectbox("대상 작품(워크스페이스) 선택 *", work_names, key="vector_work_select")
+        
+        selected_work = next((w for w in works_list if w["title"] == selected_work_title), None)
+        if selected_work:
+            selected_work_id = selected_work["id"]
+    else:
+        st.warning("⚠️ 등록된 작품이 없습니다. 먼저 '초기 세계관 설정 적재' 메뉴에서 작품을 생성해주세요.")
+        st.stop()
+
     query = st.text_input("검색할 스토리 내용이나 키워드 입력", placeholder="예: 성검 아스칼론을 다룰 수 있는 조건, 에단 소꿉친구...")
     n_res = st.slider("조회할 결과 개수", 1, 10, 3)
     
@@ -647,7 +735,8 @@ elif page == "📂 벡터 DB 원문 탐색":
             try:
                 search_response = requests.get(
                     f"{BACKEND_URL}/api/v1/vector/search",
-                    params={"query": query, "n_results": n_res}
+                    params={"query": query, "n_results": n_res, "work_id": selected_work_id},
+                    headers=get_headers()
                 )
                 
                 if search_response.status_code != 200:
@@ -686,7 +775,8 @@ elif page == "🛠️ 시스템 설정":
             try:
                 resp = requests.post(
                     f"{BACKEND_URL}/api/v1/system/reset",
-                    json={"vector_db": True, "graph_db": False}
+                    json={"vector_db": True, "graph_db": False},
+                    headers=get_headers()
                 )
                 if resp.status_code == 200:
                     st.success("Vector DB(ChromaDB)가 성공적으로 초기화되었습니다.")
@@ -700,7 +790,8 @@ elif page == "🛠️ 시스템 설정":
             try:
                 resp = requests.post(
                     f"{BACKEND_URL}/api/v1/system/reset",
-                    json={"vector_db": False, "graph_db": True}
+                    json={"vector_db": False, "graph_db": True},
+                    headers=get_headers()
                 )
                 if resp.status_code == 200:
                     st.success("Graph DB(Neo4j)가 성공적으로 초기화되었습니다.")
