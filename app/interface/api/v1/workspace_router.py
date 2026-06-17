@@ -38,6 +38,7 @@ class FileIngestResult(BaseModel):
 
 
 class WorkspaceEpisodeListItem(BaseModel):
+    episode_id: int
     episode_no: int
     title: str
     is_conflict: bool
@@ -240,6 +241,7 @@ def get_workspace_episodes(
 
     rows = (
         db.query(
+            EpisodeModel.id.label("episode_id"),
             EpisodeModel.episode_no,
             EpisodeModel.title,
             (func.count(ConflictReportModel.id) > 0).label("is_conflict"),
@@ -264,6 +266,7 @@ def get_workspace_episodes(
 
     return [
         WorkspaceEpisodeListItem(
+            episode_id=row.episode_id,
             episode_no=row.episode_no,
             title=row.title,
             is_conflict=row.is_conflict,
