@@ -1,6 +1,7 @@
 import os
 import json
 import asyncio
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Form
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -76,7 +77,65 @@ class ConflictCheckResponse(BaseModel):
     conflicts: List[ChunkConflictReport]
 
 
+class ConflictReportListItem(BaseModel):
+    id: int
+    work_id: int
+    episode_id: int
+    title: str
+    current_sentence: str
+    suggested_sentence: str
+    reason: str
+    confidence_score: float
+    hallucination_score: float
+    created_at: datetime
+
+
 # --- API Endpoints ---
+@router.get("/{episode_id}/conflict_reports", response_model=List[ConflictReportListItem], tags=["Conflict"])
+def get_conflict_reports(
+    episode_id: int,
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    episode = (
+        db.query(EpisodeModel)
+        .join(WorkModel, WorkModel.id == EpisodeModel.work_id)
+        .filter(
+            EpisodeModel.id == episode_id,
+            WorkModel.user_id == current_user.user_id,
+        )
+        .first()
+    )
+    if not episode:
+        raise HTTPException(status_code=403, detail="Access denied to this episode.")
+
+    reports = (
+        db.query(ConflictReportModel)
+        .filter(
+            ConflictReportModel.episode_id == episode_id,
+            ConflictReportModel.work_id == episode.work_id,
+        )
+        .order_by(ConflictReportModel.id.asc())
+        .all()
+    )
+
+    return [
+        ConflictReportListItem(
+            id=report.id,
+            work_id=report.work_id,
+            episode_id=report.episode_id,
+            title=report.title,
+            current_sentence=report.current_sentence,
+            suggested_sentence=report.suggested_sentence,
+            reason=report.reason,
+            confidence_score=float(report.confidence_score),
+            hallucination_score=float(report.hallucination_score),
+            created_at=report.created_at,
+        )
+        for report in reports
+    ]
+
+
 @router.post("/conflict/check", response_model=ConflictCheckResponse, tags=["Conflict"])
 async def check_uploaded_file_conflict(
     file: UploadFile = File(...),
