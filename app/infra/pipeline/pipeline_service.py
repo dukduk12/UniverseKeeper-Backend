@@ -24,6 +24,8 @@ load_dotenv()
 class PipelineState(TypedDict):
     file_name: str
     file_bytes: Optional[bytes]
+    work_id: Optional[int]
+    episode_id: Optional[int]
     raw_text: str
     chunks: List[str]
     entities: List[Dict[str, Any]]
@@ -266,6 +268,8 @@ def load_to_neo4j_node(state: PipelineState) -> Dict[str, Any]:
     """Node: Connects to Neo4j and loads the extracted graph data."""
     entities = state.get("entities", [])
     relationships = state.get("relationships", [])
+    work_id = state.get("work_id")
+    episode_id = state.get("episode_id")
     
     neo4j_uri = os.environ.get("NEO4J_URI") or app_settings.NEO4J_URI
     neo4j_user = os.environ.get("NEO4J_USERNAME") or app_settings.NEO4J_USERNAME
@@ -294,8 +298,14 @@ def load_to_neo4j_node(state: PipelineState) -> Dict[str, Any]:
                 
             label = valid_labels.get(type_str, "Other")
             query = f"""
-            MERGE (e:{label}:Entity {{name: $name}})
+            MERGE (e:{label}:Entity {{work_id: $work_id, name: $name}})
             SET e.type = $type
+            SET e.episode_id = $episode_id
+            SET e.episode_ids = CASE
+                WHEN $episode_id IS NULL THEN coalesce(e.episode_ids, [])
+                WHEN $episode_id IN coalesce(e.episode_ids, []) THEN e.episode_ids
+                ELSE coalesce(e.episode_ids, []) + $episode_id
+            END
             WITH e
             SET e.description = CASE 
                 WHEN e.description IS NULL THEN $description 
@@ -303,7 +313,14 @@ def load_to_neo4j_node(state: PipelineState) -> Dict[str, Any]:
                 ELSE e.description + " | " + $description 
             END
             """
-            session.run(query, name=name, type=type_str, description=description)
+            session.run(
+                query,
+                name=name,
+                type=type_str,
+                description=description,
+                work_id=work_id,
+                episode_id=episode_id,
+            )
             
         # Load Relationships
         for rel in relationships:
@@ -314,16 +331,30 @@ def load_to_neo4j_node(state: PipelineState) -> Dict[str, Any]:
                 continue
                 
             query = """
-            MERGE (s:Entity {name: $source})
-            MERGE (t:Entity {name: $target})
+            MERGE (s:Entity {work_id: $work_id, name: $source})
+            MERGE (t:Entity {work_id: $work_id, name: $target})
             MERGE (s)-[r:RELATED]->(t)
+            SET r.work_id = $work_id
+            SET r.episode_id = $episode_id
+            SET r.episode_ids = CASE
+                WHEN $episode_id IS NULL THEN coalesce(r.episode_ids, [])
+                WHEN $episode_id IN coalesce(r.episode_ids, []) THEN r.episode_ids
+                ELSE coalesce(r.episode_ids, []) + $episode_id
+            END
             SET r.description = CASE 
                 WHEN r.description IS NULL THEN $description
                 WHEN r.description = $description THEN r.description
                 ELSE r.description + " | " + $description
             END
             """
-            session.run(query, source=source, target=target, description=description)
+            session.run(
+                query,
+                source=source,
+                target=target,
+                description=description,
+                work_id=work_id,
+                episode_id=episode_id,
+            )
             
     driver.close()
     return {"loaded_success": True}
@@ -332,13 +363,17 @@ def load_to_chromadb_node(state: PipelineState) -> Dict[str, Any]:
     """Node: Connects to ChromaDB and loads the text chunks."""
     chunks = state.get("chunks", [])
     file_name = state.get("file_name", "unknown")
+    work_id = state.get("work_id")
+    episode_id = state.get("episode_id")
     
     vector_store = StoryVectorStore()
     for i, chunk in enumerate(chunks):
         chunk_id = f"{file_name}_chunk_{i}"
         metadata = {
             "source": file_name,
-            "chunk_index": i
+            "chunk_index": i,
+            "work_id": work_id,
+            "episode_id": episode_id
         }
         vector_store.add_chunk(chunk_id, chunk, metadata)
         
