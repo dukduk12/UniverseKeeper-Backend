@@ -210,71 +210,189 @@ page = st.sidebar.radio(
     ]
 )
 
-# ----------------- PAGE 1: 초기 세계관 설정 적재 -----------------
-if page == "🌿 초기 세계관 설정 적재":
-    st.markdown("<div class='main-title'>초기 세계관 설정 적재</div>", unsafe_allow_html=True)
-    st.markdown("<div class='subtitle'>기본이 되는 인물 정보, 단체 설정 및 전체 세계관 문서를 적재하여 지식 그래프를 구성합니다.</div>", unsafe_allow_html=True)
+# Quick reset buttons in sidebar
+st.sidebar.write("---")
+st.sidebar.markdown("### 🧹 데이터베이스 관리")
 
-    uploaded_file = st.file_uploader("세계관 문서 파일 업로드 (.txt, .docx)", type=["txt", "docx"], key="initial_ingest")
-    
-    if uploaded_file is not None:
-        file_bytes = uploaded_file.getvalue()
-        
-        # Read for preview
-        preview_text = load_uploaded_file_content(uploaded_file.name, file_bytes)
-        st.info(f"✨ 업로드된 파일 **{uploaded_file.name}**에서 본문을 추출했습니다. (글자 수: {len(preview_text)}자)")
-        with st.expander("추출된 본문 미리보기"):
-            st.text(preview_text)
-            
-        if st.button("🚀 지식 그래프 빌드 시작", type="primary"):
-            progress_bar = st.progress(0)
-            status_text = st.empty()
-            
-            # Streaming SSE Ingestion
-            files = {
-                'file': (uploaded_file.name, file_bytes, uploaded_file.type)
-            }
-            
-            try:
-                # Use requests to iterate over the streaming SSE response (Graph-only mode)
-                r = requests.post(f"{BACKEND_URL}/api/v1/workspace/ingest/stream", files=files, params={"mode": "graph"}, stream=True)
-                
-                if r.status_code != 200:
-                    st.error(f"서버 에러가 발생했습니다: {r.text}")
+if st.sidebar.button("🗑️ Graph DB (Neo4j) 초기화", key="sidebar_reset_graph"):
+    try:
+        resp = requests.post(
+            f"{BACKEND_URL}/api/v1/system/reset",
+            json={"vector_db": False, "graph_db": True}
+        )
+        if resp.status_code == 200:
+            st.sidebar.success("Graph DB가 초기화되었습니다.")
+            st.rerun()
+        else:
+            st.sidebar.error(f"초기화 실패: {resp.text}")
+    except Exception as e:
+        st.sidebar.error(f"연결 에러: {e}")
+
+if st.sidebar.button("🗑️ Vector DB (ChromaDB) 초기화", key="sidebar_reset_vector"):
+    try:
+        resp = requests.post(
+            f"{BACKEND_URL}/api/v1/system/reset",
+            json={"vector_db": True, "graph_db": False}
+        )
+        if resp.status_code == 200:
+            st.sidebar.success("Vector DB가 초기화되었습니다.")
+            st.rerun()
+        else:
+            st.sidebar.error(f"초기화 실패: {resp.text}")
+    except Exception as e:
+        st.sidebar.error(f"연결 에러: {e}")
+
+
+# ----------------- PAGE 1: 초기 세계관 설정 적재 (새 작품 만들기) -----------------
+if page == "🌿 초기 세계관 설정 적재":
+    st.markdown("<div class='main-title'>새 작품 만들기</div>", unsafe_allow_html=True)
+    st.markdown("<div class='subtitle'>기본이 되는 작품명, 장르 및 소개를 입력하고 초기 세계관 설정을 등록합니다.</div>", unsafe_allow_html=True)
+
+    col_title, col_genre = st.columns(2)
+    with col_title:
+        title = st.text_input("작품명 *", placeholder="예: 붉은 달의 기억")
+    with col_genre:
+        genre = st.text_input("장르 *", placeholder="판타지, 로맨스 등")
+
+    description = st.text_area("작품 소개", placeholder="세계관과 핵심 배경을 간단히 입력해주세요.")
+
+    st.write("초기 설정 입력 방식")
+    input_method = st.radio(
+        "입력 방식 선택",
+        ["직접 입력", "원고 업로드"],
+        index=1,
+        horizontal=True,
+        label_visibility="collapsed"
+    )
+
+    direct_text = None
+    uploaded_file = None
+
+    if input_method == "직접 입력":
+        direct_text = st.text_area("세계관 설정 직접 입력", height=200, placeholder="세계관 설정을 입력하거나 붙여넣으세요.")
+    else:
+        uploaded_file = st.file_uploader("원고를 업로드하거나 붙여넣으세요 (TXT, DOCX 파일, 최대 10MB)", type=["txt", "docx"], key="initial_ingest")
+
+    if st.button("작품 생성", type="primary"):
+        if not title or not genre:
+            st.error("⚠️ 작품명과 장르는 필수 입력 항목입니다.")
+        else:
+            if input_method == "직접 입력":
+                if not direct_text or not direct_text.strip():
+                    st.error("⚠️ 직접 입력할 세계관 설정 텍스트를 작성해주세요.")
                 else:
-                    for line in r.iter_lines():
-                        if line:
-                            decoded = line.decode('utf-8')
-                            if decoded.startswith("data: "):
-                                event_data = json.loads(decoded[6:])
-                                progress = event_data["progress"]
-                                status = event_data["status"]
-                                
-                                # Update UI
-                                progress_bar.progress(progress / 100.0)
-                                status_text.markdown(f"**상태:** {status}")
-                                
-                                if progress == 100 and "data" in event_data:
-                                    res_data = event_data["data"]
-                                    if res_data["loaded_success"]:
-                                        st.success("🎉 세계관 지식 그래프 적재가 완벽히 완료되었습니다!")
+                    with st.spinner("🚀 세계관 정보 분석 및 지식 그래프 적재 중..."):
+                        try:
+                            file_bytes = direct_text.encode("utf-8")
+                            files = {
+                                'file': (f"{title}_setting.txt", file_bytes, "text/plain")
+                            }
+                            data = {
+                                "title": title,
+                                "genre": genre,
+                                "description": description
+                            }
+                            resp = requests.post(f"{BACKEND_URL}/api/v1/workspace/ingest", files=files, data=data)
+                            if resp.status_code != 200:
+                                st.error(f"서버 에러가 발생했습니다: {resp.text}")
+                            else:
+                                res_data = resp.json()
+                                if res_data["loaded_success"]:
+                                    st.success("🎉 세계관 지식 그래프 적재가 완벽히 완료되었습니다!")
+                                    col1, col2, col3 = st.columns(3)
+                                    with col1:
+                                        st.markdown(f"<div class='metric-card'><h3>{res_data['chunks_count']}</h3><p>문서 청크 수</p></div>", unsafe_allow_html=True)
+                                    with col2:
+                                        st.markdown(f"<div class='metric-card'><h3>{res_data['entities_count']}</h3><p>추출된 개체 수</p></div>", unsafe_allow_html=True)
+                                    with col3:
+                                        st.markdown(f"<div class='metric-card'><h3>{res_data['relationships_count']}</h3><p>추출된 관계 수</p></div>", unsafe_allow_html=True)
+                                else:
+                                    st.error("적재 중 문제가 발생했습니다.")
+                        except Exception as e:
+                            st.error(f"백엔드 연결에 실패했습니다: {e}")
+            else:
+                if uploaded_file is None:
+                    st.error("⚠️ 업로드할 원고 파일을 선택해주세요.")
+                else:
+                    file_bytes = uploaded_file.getvalue()
+                    progress_bar = st.progress(0)
+                    status_text = st.empty()
+                    
+                    files = {
+                        'file': (uploaded_file.name, file_bytes, uploaded_file.type)
+                    }
+                    data = {
+                        "title": title,
+                        "genre": genre,
+                        "description": description
+                    }
+                    
+                    try:
+                        # Use requests to iterate over the streaming SSE response.
+                        r = requests.post(f"{BACKEND_URL}/api/v1/workspace/ingest/stream", files=files, data=data, stream=True)
+                        
+                        if r.status_code != 200:
+                            st.error(f"서버 에러가 발생했습니다: {r.text}")
+                        else:
+                            for line in r.iter_lines():
+                                if line:
+                                    decoded = line.decode('utf-8')
+                                    if decoded.startswith("data: "):
+                                        event_data = json.loads(decoded[6:])
+                                        progress = event_data["progress"]
+                                        status = event_data["status"]
                                         
-                                        col1, col2, col3 = st.columns(3)
-                                        with col1:
-                                            st.markdown(f"<div class='metric-card'><h3>{res_data['chunks_count']}</h3><p>문서 청크 수</p></div>", unsafe_allow_html=True)
-                                        with col2:
-                                            st.markdown(f"<div class='metric-card'><h3>{res_data['entities_count']}</h3><p>추출된 개체 수</p></div>", unsafe_allow_html=True)
-                                        with col3:
-                                            st.markdown(f"<div class='metric-card'><h3>{res_data['relationships_count']}</h3><p>추출된 관계 수</p></div>", unsafe_allow_html=True)
-                                    else:
-                                        st.error(f"적재 중 문제가 발생했습니다: {status}")
-            except Exception as e:
-                st.error(f"백엔드 연결에 실패했습니다: {e}")
+                                        # Update UI
+                                        progress_bar.progress(progress / 100.0)
+                                        status_text.markdown(f"**상태:** {status}")
+                                        
+                                        if progress == 100 and "data" in event_data:
+                                            res_data = event_data["data"]
+                                            if res_data["loaded_success"]:
+                                                st.success("🎉 세계관 지식 그래프 적재가 완벽히 완료되었습니다!")
+                                                
+                                                col1, col2, col3 = st.columns(3)
+                                                with col1:
+                                                    st.markdown(f"<div class='metric-card'><h3>{res_data['chunks_count']}</h3><p>문서 청크 수</p></div>", unsafe_allow_html=True)
+                                                with col2:
+                                                    st.markdown(f"<div class='metric-card'><h3>{res_data['entities_count']}</h3><p>추출된 개체 수</p></div>", unsafe_allow_html=True)
+                                                with col3:
+                                                    st.markdown(f"<div class='metric-card'><h3>{res_data['relationships_count']}</h3><p>추출된 관계 수</p></div>", unsafe_allow_html=True)
+                                            else:
+                                                st.error(f"적재 중 문제가 발생했습니다: {status}")
+                    except Exception as e:
+                        st.error(f"백엔드 연결에 실패했습니다: {e}")
+
 
 # ----------------- PAGE 2: 회차별 설정 충돌 검증 -----------------
 elif page == "🔮 회차별 설정 충돌 검증":
     st.markdown("<div class='main-title'>회차별 설정 충돌 검출기</div>", unsafe_allow_html=True)
     st.markdown("<div class='subtitle'>새로운 시나리오 회차를 기본 세계관 설정 및 이전 스토리와 대조하여 설정 모순(충돌)을 탐지합니다.</div>", unsafe_allow_html=True)
+
+    # Fetch works for selection
+    works_list = []
+    try:
+        r_works = requests.get(f"{BACKEND_URL}/api/v1/works")
+        if r_works.status_code == 200:
+            works_list = r_works.json()
+    except Exception as e:
+        pass
+        
+    selected_work_id = None
+    selected_work_title = ""
+    selected_work_genre = "Fantasy"
+    
+    if works_list:
+        work_names = [w["title"] for w in works_list]
+        selected_work_title = st.selectbox("대상 작품(워크스페이스) 선택 *", work_names)
+        
+        # Find the selected work dict
+        selected_work = next((w for w in works_list if w["title"] == selected_work_title), None)
+        if selected_work:
+            selected_work_id = selected_work["id"]
+            selected_work_genre = selected_work["genre"]
+    else:
+        st.warning("⚠️ 등록된 작품이 없습니다. 먼저 '초기 세계관 설정 적재' 메뉴에서 작품을 생성해주세요.")
 
     episode_title = st.text_input("분석할 회차 제목 입력 (예: 2화_운명의 만남, 3화_어둠의 기습)", "2화_새로운_바람")
     uploaded_file = st.file_uploader("회차 시나리오 파일 업로드 (.txt, .docx)", type=["txt", "docx"], key="conflict_check")
@@ -289,42 +407,49 @@ elif page == "🔮 회차별 설정 충돌 검증":
             st.text(preview_text)
             
         if st.button("⚡ 설정 충돌 분석 시작", type="primary"):
-            progress_bar = st.progress(0)
-            status_text = st.empty()
-            
-            files = {
-                'file': (uploaded_file.name, file_bytes, uploaded_file.type)
-            }
-            
-            try:
-                # Call streaming conflict check
-                r = requests.post(f"{BACKEND_URL}/api/v1/conflict/check/stream", files=files, stream=True)
+            if selected_work_id is None:
+                st.error("⚠️ 대상 작품을 먼저 선택하셔야 합니다.")
+            else:
+                progress_bar = st.progress(0)
+                status_text = st.empty()
                 
-                if r.status_code != 200:
-                    st.error(f"서버 에러가 발생했습니다: {r.text}")
-                else:
-                    for line in r.iter_lines():
-                        if line:
-                            decoded = line.decode('utf-8')
-                            if decoded.startswith("data: "):
-                                event_data = json.loads(decoded[6:])
-                                progress = event_data["progress"]
-                                status = event_data["status"]
-                                
-                                progress_bar.progress(progress / 100.0)
-                                status_text.markdown(f"**상태:** {status}")
-                                
-                                if progress == 100 and "data" in event_data:
-                                    res_data = event_data["data"]
-                                    st.session_state["active_conflict_report"] = {
-                                        "title": episode_title,
-                                        "filename": uploaded_file.name,
-                                        "text": preview_text,
-                                        "data": res_data
-                                    }
-                                    st.rerun()
-            except Exception as e:
-                st.error(f"백엔드 연결 실패: {e}")
+                files = {
+                    'file': (uploaded_file.name, file_bytes, uploaded_file.type)
+                }
+                data = {
+                    "work_id": str(selected_work_id),
+                    "title": episode_title
+                }
+                
+                try:
+                    # Call streaming conflict check
+                    r = requests.post(f"{BACKEND_URL}/api/v1/conflict/check/stream", files=files, data=data, stream=True)
+                    
+                    if r.status_code != 200:
+                        st.error(f"서버 에러가 발생했습니다: {r.text}")
+                    else:
+                        for line in r.iter_lines():
+                            if line:
+                                decoded = line.decode('utf-8')
+                                if decoded.startswith("data: "):
+                                    event_data = json.loads(decoded[6:])
+                                    progress = event_data["progress"]
+                                    status = event_data["status"]
+                                    
+                                    progress_bar.progress(progress / 100.0)
+                                    status_text.markdown(f"**상태:** {status}")
+                                    
+                                    if progress == 100 and "data" in event_data:
+                                        res_data = event_data["data"]
+                                        st.session_state["active_conflict_report"] = {
+                                            "title": episode_title,
+                                            "filename": uploaded_file.name,
+                                            "text": preview_text,
+                                            "data": res_data
+                                        }
+                                        st.rerun()
+                except Exception as e:
+                    st.error(f"백엔드 연결 실패: {e}")
 
     # Display conflict results if in session state
     if "active_conflict_report" in st.session_state:
@@ -345,9 +470,19 @@ elif page == "🔮 회차별 설정 충돌 검증":
             if st.button("🌱 이 회차를 세계관 DB에 안전하게 적재"):
                 with st.spinner("DB 적재 중..."):
                     try:
+                        f_bytes = report_state["text"].encode("utf-8")
+                        files = {
+                            'file': (f"{report_state['title']}.txt", f_bytes, "text/plain")
+                        }
+                        data = {
+                            "title": f"{selected_work_title} - {report_state['title']}",
+                            "genre": selected_work_genre,
+                            "description": f"Episode Ingested: {report_state['title']}. Original work ID: {selected_work_id}"
+                        }
                         resp = requests.post(
-                            f"{BACKEND_URL}/api/v1/workspace/ingest/text",
-                            json={"file_name": report_state["filename"], "text": report_state["text"], "mode": "vector"}
+                            f"{BACKEND_URL}/api/v1/workspace/ingest",
+                            files=files,
+                            data=data
                         )
                         if resp.status_code == 200:
                             st.success("🎉 성공적으로 Neo4j 및 ChromaDB에 스토리가 로드되었습니다!")
@@ -415,9 +550,19 @@ elif page == "🔮 회차별 설정 충돌 검증":
                 
                 with st.spinner("충돌 해결안 동기화 중..."):
                     try:
+                        f_bytes = resolved_text.encode("utf-8")
+                        files = {
+                            'file': (f"{report_state['title']}_resolved.txt", f_bytes, "text/plain")
+                        }
+                        data = {
+                            "title": f"{selected_work_title} - {report_state['title']} (Resolved)",
+                            "genre": selected_work_genre,
+                            "description": f"Resolved Episode Ingested: {report_state['title']}. Original work ID: {selected_work_id}"
+                        }
                         resp = requests.post(
-                            f"{BACKEND_URL}/api/v1/workspace/ingest/text",
-                            json={"file_name": f"{report_state['title']}_resolved", "text": resolved_text, "mode": "vector"}
+                            f"{BACKEND_URL}/api/v1/workspace/ingest",
+                            files=files,
+                            data=data
                         )
                         if resp.status_code == 200:
                             st.success("🎉 충돌 해결 및 DB 적재 완료!")

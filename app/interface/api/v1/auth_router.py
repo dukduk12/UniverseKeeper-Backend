@@ -42,33 +42,27 @@ def get_current_user(
     service = UserService(db)
     return service.get_current_user(user_id)
 
-
 @router.post("/email/send", response_model=MessageResponse)
 def send_verification_email(request: EmailSendRequest, db: Session = Depends(get_db)):
     return UserService(db).send_verification_email(request)
 
-
 @router.post("/login", response_model=TokenResponse)
 def login(request: LoginRequest, db: Session = Depends(get_db)):
     return UserService(db).login(request)
-
 
 @router.post("/logout", response_model=MessageResponse)
 def logout(current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
     # 실무에서는 Redis blacklist 또는 refresh token 저장소를 사용해 토큰 무효화를 처리할 수 있다.
     return UserService(db).logout(current_user.user_id)
 
-
 @router.post("/refresh", response_model=RefreshTokenResponse)
 def refresh(request: RefreshRequest, db: Session = Depends(get_db)):
     return UserService(db).refresh_access_token(request)
-
 
 @router.post("/password/reset", response_model=MessageResponse)
 def password_reset(request: PasswordResetRequest, db: Session = Depends(get_db)):
     # 실무에서는 이메일 인증 토큰, 임시 코드, 만료 시간 검증이 필요하다.
     return UserService(db).reset_password(request)
-
 
 @router.get("/me", response_model=UserResponse)
 def me(current_user: UserResponse = Depends(get_current_user)):
