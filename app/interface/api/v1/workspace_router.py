@@ -5,12 +5,15 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.application.workspace.ingest_document_use_case import IngestDocumentUseCase
 from app.domain.dto.user_dto import UserResponse
 from app.interface.api.v1.auth_router import get_current_user
+from app.infra.db.models.conflict_report_model import ConflictReportModel
 from app.infra.db.models.episode_model import EpisodeModel
+from app.infra.db.models.work_model import WorkModel
 from app.infra.db.session import SessionLocal, get_db
 from app.infra.pipeline.pipeline_service import (
     extract_text_node,
@@ -33,8 +36,240 @@ class FileIngestResult(BaseModel):
     relationships_count: int
     loaded_success: bool
 
+
+class WorkspaceEpisodeListItem(BaseModel):
+    episode_no: int
+    title: str
+    is_conflict: bool
+
+
+class WorkspaceListItem(BaseModel):
+    work_id: int
+    genre: str
+    title: str
+    episode_count: int
+    latest_version_conflict_count: int
+
+class WorkspaceDetailResponse(BaseModel):
+    work_id: int
+    genre: str
+    title: str
+    episode_count: int
+    total_conflict_count: int
+    original_text: str
+
+
 def get_ingest_use_case(db: Session = Depends(get_db)) -> IngestDocumentUseCase:
     return IngestDocumentUseCase(db)
+
+
+@router.get("/workspace", response_model=list[WorkspaceListItem], tags=["Workspace"])
+def get_workspaces(
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    latest_versions = (
+        db.query(
+            EpisodeModel.work_id.label("work_id"),
+            EpisodeModel.episode_no.label("episode_no"),
+            func.max(EpisodeModel.version).label("max_version"),
+        )
+        .join(WorkModel, WorkModel.id == EpisodeModel.work_id)
+        .filter(WorkModel.user_id == current_user.user_id)
+        .group_by(EpisodeModel.work_id, EpisodeModel.episode_no)
+        .subquery()
+    )
+
+    latest_episodes = (
+        db.query(
+            EpisodeModel.id.label("episode_id"),
+            EpisodeModel.work_id.label("work_id"),
+            EpisodeModel.episode_no.label("episode_no"),
+        )
+        .join(
+            latest_versions,
+            and_(
+                EpisodeModel.work_id == latest_versions.c.work_id,
+                EpisodeModel.episode_no == latest_versions.c.episode_no,
+                EpisodeModel.version == latest_versions.c.max_version,
+            ),
+        )
+        .subquery()
+    )
+
+    episode_counts = (
+        db.query(
+            latest_episodes.c.work_id,
+            func.count(latest_episodes.c.episode_no).label("episode_count"),
+        )
+        .group_by(latest_episodes.c.work_id)
+        .subquery()
+    )
+
+    conflict_counts = (
+        db.query(
+            latest_episodes.c.work_id,
+            func.count(ConflictReportModel.id).label("latest_version_conflict_count"),
+        )
+        .join(
+            ConflictReportModel,
+            ConflictReportModel.episode_id == latest_episodes.c.episode_id,
+        )
+        .group_by(latest_episodes.c.work_id)
+        .subquery()
+    )
+
+    rows = (
+        db.query(
+            WorkModel.id.label("work_id"),
+            WorkModel.genre,
+            WorkModel.title,
+            func.coalesce(episode_counts.c.episode_count, 0).label("episode_count"),
+            func.coalesce(
+                conflict_counts.c.latest_version_conflict_count,
+                0,
+            ).label("latest_version_conflict_count"),
+        )
+        .outerjoin(episode_counts, episode_counts.c.work_id == WorkModel.id)
+        .outerjoin(conflict_counts, conflict_counts.c.work_id == WorkModel.id)
+        .filter(WorkModel.user_id == current_user.user_id)
+        .order_by(WorkModel.id.desc())
+        .all()
+    )
+
+    return [
+        WorkspaceListItem(
+            work_id=row.work_id,
+            genre=row.genre,
+            title=row.title,
+            episode_count=row.episode_count,
+            latest_version_conflict_count=row.latest_version_conflict_count,
+        )
+        for row in rows
+    ]
+
+@router.get("/workspace/{work_id}", response_model=WorkspaceDetailResponse, tags=["Workspace"])
+def get_workspace_detail(
+    work_id: int,
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    work = db.query(WorkModel).filter(
+        WorkModel.id == work_id,
+        WorkModel.user_id == current_user.user_id,
+    ).first()
+    if not work:
+        raise HTTPException(status_code=403, detail="Access denied to this work.")
+
+    latest_versions = (
+        db.query(
+            EpisodeModel.work_id.label("work_id"),
+            EpisodeModel.episode_no.label("episode_no"),
+            func.max(EpisodeModel.version).label("max_version"),
+        )
+        .filter(EpisodeModel.work_id == work_id)
+        .group_by(EpisodeModel.work_id, EpisodeModel.episode_no)
+        .subquery()
+    )
+
+    latest_episodes = (
+        db.query(
+            EpisodeModel.id.label("episode_id"),
+            EpisodeModel.episode_no.label("episode_no"),
+        )
+        .join(
+            latest_versions,
+            and_(
+                EpisodeModel.work_id == latest_versions.c.work_id,
+                EpisodeModel.episode_no == latest_versions.c.episode_no,
+                EpisodeModel.version == latest_versions.c.max_version,
+            ),
+        )
+        .filter(EpisodeModel.work_id == work_id)
+        .subquery()
+    )
+
+    episode_count = (
+        db.query(func.count(latest_episodes.c.episode_no))
+        .scalar()
+        or 0
+    )
+
+    total_conflict_count = (
+        db.query(func.count(ConflictReportModel.id))
+        .join(
+            latest_episodes,
+            ConflictReportModel.episode_id == latest_episodes.c.episode_id,
+        )
+        .scalar()
+        or 0
+    )
+
+    return WorkspaceDetailResponse(
+        work_id=work.id,
+        genre=work.genre,
+        title=work.title,
+        episode_count=episode_count,
+        total_conflict_count=total_conflict_count,
+        original_text=work.init_content,
+    )
+
+@router.get("/{work_id}/episode", response_model=list[WorkspaceEpisodeListItem], tags=["Workspace"])
+def get_workspace_episodes(
+    work_id: int,
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    work = db.query(WorkModel).filter(
+        WorkModel.id == work_id,
+        WorkModel.user_id == current_user.user_id,
+    ).first()
+    if not work:
+        raise HTTPException(status_code=403, detail="Access denied to this work.")
+
+    latest_versions = (
+        db.query(
+            EpisodeModel.work_id.label("work_id"),
+            EpisodeModel.episode_no.label("episode_no"),
+            func.max(EpisodeModel.version).label("max_version"),
+        )
+        .filter(EpisodeModel.work_id == work_id)
+        .group_by(EpisodeModel.work_id, EpisodeModel.episode_no)
+        .subquery()
+    )
+
+    rows = (
+        db.query(
+            EpisodeModel.episode_no,
+            EpisodeModel.title,
+            (func.count(ConflictReportModel.id) > 0).label("is_conflict"),
+        )
+        .join(
+            latest_versions,
+            and_(
+                EpisodeModel.work_id == latest_versions.c.work_id,
+                EpisodeModel.episode_no == latest_versions.c.episode_no,
+                EpisodeModel.version == latest_versions.c.max_version,
+            ),
+        )
+        .outerjoin(
+            ConflictReportModel,
+            ConflictReportModel.episode_id == EpisodeModel.id,
+        )
+        .filter(EpisodeModel.work_id == work_id)
+        .group_by(EpisodeModel.id, EpisodeModel.episode_no, EpisodeModel.title)
+        .order_by(EpisodeModel.episode_no.asc())
+        .all()
+    )
+
+    return [
+        WorkspaceEpisodeListItem(
+            episode_no=row.episode_no,
+            title=row.title,
+            is_conflict=row.is_conflict,
+        )
+        for row in rows
+    ]
 
 @router.post("/workspace/ingest", response_model=FileIngestResult, tags=["Workspace"])
 async def ingest_workspace_file(
@@ -204,7 +439,6 @@ async def ingest_episode(
 ):
     try:
         # 1. Verify work ownership
-        from app.infra.db.models.work_model import WorkModel
         work = db.query(WorkModel).filter(WorkModel.id == work_id, WorkModel.user_id == current_user.user_id).first()
         if not work:
             raise HTTPException(status_code=403, detail="Access denied to this work.")
@@ -220,7 +454,6 @@ async def ingest_episode(
             db.commit()
             db.refresh(episode)
         else:
-            from sqlalchemy import func
             next_ep_no = db.query(func.max(EpisodeModel.episode_no)).filter(EpisodeModel.work_id == work_id).scalar()
             next_ep_no = (next_ep_no or 0) + 1
 
