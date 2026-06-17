@@ -23,6 +23,7 @@ class IngestDocumentUseCase:
         title: str | None = None,
         genre: str | None = None,
         description: str | None = None,
+        user_id: int | None = None,
     ) -> Dict[str, Any]:
         """Stores the uploaded document as a new work in RDB, then loads extracted graph data into Neo4j and ChromaDB."""
         print(f"\n--- [Clean-Arch UseCase] Ingesting document: {file_name} ---")
@@ -43,8 +44,13 @@ class IngestDocumentUseCase:
         state.update(extract_text_node(state))
         raw_text = state.get("raw_text", "")
 
-        # 2. Get first user or create a system user
-        user = self.db.query(UserModel).first()
+        # 2. Get user by user_id if provided, otherwise fallback to first user or system user
+        user = None
+        if user_id is not None:
+            user = self.db.query(UserModel).filter(UserModel.user_id == user_id).first()
+        if not user:
+            user = self.db.query(UserModel).first()
+            
         if not user:
             user = UserModel(
                 email="system@example.com",
@@ -77,9 +83,6 @@ class IngestDocumentUseCase:
         # 5. Ingest Graph context (Neo4j)
         state.update(extract_graph_node(state))
         load_to_neo4j_node(state)
-        
-        # 6. Load chunks to ChromaDB
-        load_to_chromadb_node(state)
             
         state["loaded_success"] = True
         

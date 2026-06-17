@@ -49,16 +49,22 @@ class StoryVectorStore:
             self.collection = self.client.get_or_create_collection(name=collection_name)
 
     def add_chunk(self, chunk_id: str, text: str, metadata: Dict[str, Any]):
+        clean_metadata = {k: v for k, v in metadata.items() if v is not None}
         self.collection.add(
             documents=[text],
-            metadatas=[metadata],
+            metadatas=[clean_metadata],
             ids=[chunk_id]
         )
 
-    def query_similar(self, query_text: str, n_results: int = 3) -> List[Dict[str, Any]]:
+    def query_similar(self, query_text: str, n_results: int = 3, work_id: Optional[int] = None) -> List[Dict[str, Any]]:
+        where_filter = None
+        if work_id is not None:
+            where_filter = {"work_id": work_id}
+            
         results = self.collection.query(
             query_texts=[query_text],
-            n_results=n_results
+            n_results=n_results,
+            where=where_filter
         )
         formatted = []
         if results and "documents" in results and results["documents"]:

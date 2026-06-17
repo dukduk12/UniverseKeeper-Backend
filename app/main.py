@@ -30,12 +30,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Startup event: create PostgreSQL tables if they don't exist
+# Startup event: create PostgreSQL tables and seed default user
 @app.on_event("startup")
 def on_startup():
     print("Creating database tables...")
     Base.metadata.create_all(bind=engine)
     print("Database tables created.")
+    
+    from app.infra.db.models.user_model import UserModel
+    from app.infra.db.session import SessionLocal
+    from app.core.security import hash_password
+    db = SessionLocal()
+    try:
+        test_user = db.query(UserModel).filter(UserModel.email == "test@example.com").first()
+        if not test_user:
+            test_user = UserModel(
+                email="test@example.com",
+                password_hash=hash_password("testpassword"),
+                user_name="Test User",
+                role="USER"
+            )
+            db.add(test_user)
+            db.commit()
+            print("Default test user test@example.com seeded.")
+    except Exception as e:
+        print(f"Error seeding default user: {e}")
+    finally:
+        db.close()
 
 # Shutdown event: close database connections
 @app.on_event("shutdown")

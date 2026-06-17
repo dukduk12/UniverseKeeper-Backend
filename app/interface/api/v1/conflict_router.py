@@ -16,6 +16,8 @@ from app.infra.db.models.user_model import UserModel
 from app.infra.db.models.work_model import WorkModel
 from app.infra.db.models.episode_model import EpisodeModel
 from app.infra.db.models.conflict_report_model import ConflictReportModel
+from app.domain.dto.user_dto import UserResponse
+from app.interface.api.v1.auth_router import get_current_user
 
 # Import use cases and interfaces
 from app.domain.conflict.repository_interfaces import IConflictRepository, IVectorRepository, ILLMService
@@ -80,6 +82,7 @@ async def check_uploaded_file_conflict(
     file: UploadFile = File(...),
     work_id: Optional[int] = Form(None),
     title: Optional[str] = Form(None),
+    current_user: UserResponse = Depends(get_current_user),
     use_case: AnalyzeConflictUseCase = Depends(get_analyze_use_case),
     db: Session = Depends(get_db)
 ):
@@ -106,23 +109,22 @@ async def check_uploaded_file_conflict(
         else:
             raw_text = file_bytes.decode("utf-8", errors="ignore")
             
-        # 1. Fetch WorkModel
+        # 1. Fetch WorkModel scoped to current_user
         if work_id is not None:
-            work = db.query(WorkModel).filter(WorkModel.id == work_id).first()
+            work = db.query(WorkModel).filter(
+                WorkModel.id == work_id,
+                WorkModel.user_id == current_user.user_id
+            ).first()
             if not work:
-                raise HTTPException(status_code=404, detail="Selected work not found.")
+                raise HTTPException(status_code=404, detail="Selected work not found or access denied.")
         else:
-            work = db.query(WorkModel).order_by(WorkModel.id.desc()).first()
+            work = db.query(WorkModel).filter(
+                WorkModel.user_id == current_user.user_id
+            ).order_by(WorkModel.id.desc()).first()
 
         if not work:
-            user = db.query(UserModel).first()
-            if not user:
-                user = UserModel(email="system@example.com", password_hash="system_hashed", user_name="System", role="SYSTEM")
-                db.add(user)
-                db.commit()
-                db.refresh(user)
             work = WorkModel(
-                user_id=user.user_id,
+                user_id=current_user.user_id,
                 title="Default Work",
                 genre="Fantasy",
                 description="Default work created for conflict check",
@@ -169,7 +171,7 @@ async def check_uploaded_file_conflict(
         
         for idx, chunk in enumerate(chunks):
             label = f"{episode_title} - Chunk {idx+1}"
-            report = use_case.execute(chunk, label)
+            report = use_case.execute(chunk, label, work_id=work.id)
             
             if report.is_conflict:
                 is_conflict_found = True
@@ -220,6 +222,7 @@ async def check_uploaded_file_conflict_stream(
     file: UploadFile = File(...),
     work_id: Optional[int] = Form(None),
     title: Optional[str] = Form(None),
+    current_user: UserResponse = Depends(get_current_user),
     use_case: AnalyzeConflictUseCase = Depends(get_analyze_use_case)
 ):
     if not file.filename.endswith((".txt", ".docx")):
@@ -251,23 +254,22 @@ async def check_uploaded_file_conflict_stream(
             else:
                 raw_text = file_bytes.decode("utf-8", errors="ignore")
                 
-            # 1. Fetch WorkModel
+            # 1. Fetch WorkModel scoped to current_user
             if work_id is not None:
-                work = db.query(WorkModel).filter(WorkModel.id == work_id).first()
+                work = db.query(WorkModel).filter(
+                    WorkModel.id == work_id,
+                    WorkModel.user_id == current_user.user_id
+                ).first()
                 if not work:
-                    raise HTTPException(status_code=404, detail="Selected work not found.")
+                    raise HTTPException(status_code=404, detail="Selected work not found or access denied.")
             else:
-                work = db.query(WorkModel).order_by(WorkModel.id.desc()).first()
+                work = db.query(WorkModel).filter(
+                    WorkModel.user_id == current_user.user_id
+                ).order_by(WorkModel.id.desc()).first()
 
             if not work:
-                user = db.query(UserModel).first()
-                if not user:
-                    user = UserModel(email="system@example.com", password_hash="system_hashed", user_name="System", role="SYSTEM")
-                    db.add(user)
-                    db.commit()
-                    db.refresh(user)
                 work = WorkModel(
-                    user_id=user.user_id,
+                    user_id=current_user.user_id,
                     title="Default Work",
                     genre="Fantasy",
                     description="Default work created for conflict check",
@@ -324,7 +326,7 @@ async def check_uploaded_file_conflict_stream(
                 await asyncio.sleep(0.05)
                 
                 label = f"{episode_title} - Chunk {idx+1}"
-                report = use_case.execute(chunk, label)
+                report = use_case.execute(chunk, label, work_id=work.id)
                 
                 if report.is_conflict:
                     is_conflict_found = True
@@ -378,3 +380,41 @@ async def check_uploaded_file_conflict_stream(
             db.close()
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
+class VectorSearchResultDTO(BaseModel):
+    id: str
+    text: str
+    distance: float
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/vector/search", response_model=List[VectorSearchResultDTO], tags=["Conflict"])
+def search_vector_db(
+    query: str = Query(..., description="Query text to search for"),
+    n_results: int = Query(3, description="Number of results to retrieve"),
+    work_id: Optional[int] = Query(None, description="Optional work ID to filter by"),
+    current_user: UserResponse = Depends(get_current_user),
+    vector_repo: IVectorRepository = Depends(get_vector_repo),
+    db: Session = Depends(get_db)
+):
+    try:
+        if work_id is not None:
+            work = db.query(WorkModel).filter(WorkModel.id == work_id, WorkModel.user_id == current_user.user_id).first()
+            if not work:
+                raise HTTPException(status_code=403, detail="Access denied to this work.")
+        
+        results = vector_repo.query_similar(query, n_results, work_id=work_id)
+        return [
+            VectorSearchResultDTO(
+                id=res["id"],
+                text=res["text"],
+                distance=res["distance"],
+                metadata=res["metadata"]
+            )
+            for res in results
+        ]
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
