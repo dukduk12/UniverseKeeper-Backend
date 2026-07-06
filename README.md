@@ -1,70 +1,157 @@
-# UniverseKeeper Backend
+# 🌌 UniverseKeeper Backend
+> **Automated Canon Management & Conflict Detection System for Long-Form Fiction**
 
-FastAPI 기반 창작 설정 관리/충돌 검증 백엔드입니다. PostgreSQL, Neo4j, ChromaDB를 함께 사용하며 문서 업로드, 지식 그래프 적재, 벡터 저장, 설정 충돌 검증 API를 제공합니다.
+> **Project Presentation (PPT)** : [View Presentation Slides](https://drive.google.com/file/d/1qywWod93HvjjMrp6TZfJgMlvis_hLyp8/view?usp=sharing)
+>
+> **Demo Video** : [Watch Demo Video](https://drive.google.com/file/d/1UkjKeY4lo7VIQc1NGfwo5Q8vwc7BPGEL/view?usp=drive_link)
 
-## Docker Compose
+![Python](https://img.shields.io/badge/Python-3.11-blue)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-teal)
+![Neo4j](https://img.shields.io/badge/GraphDB-Neo4j-008CC1)
+![ChromaDB](https://img.shields.io/badge/VectorDB-Chroma-green)
+![PostgreSQL](https://img.shields.io/badge/RDB-PostgreSQL-336791)
+![Streamlit](https://img.shields.io/badge/Streamlit-Frontend-red)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-### 빌드
+## Overview
+
+UniverseKeeper is a backend system that helps writers and studios manage the internal consistency ("canon") of long-running fiction. It ingests episode manuscripts and world-setting documents, extracts entities and relationships into a **Neo4j knowledge graph**, stores raw text chunks in a **Chroma vector database**, and uses an LLM to detect contradictions between newly written chapters and previously established canon.
+
+Rather than a simple keyword-based checker, the system combines **Graph Retrieval** (current canon structure) with **Vector Retrieval** (original source evidence) so that an LLM can make a grounded, evidence-backed judgment on every new chapter — flagging genuine conflicts while distinguishing them from new plot developments.
+
+---
+
+## Key Features
+
+* 📄 Document ingestion pipeline for `.txt` / `.docx` episode manuscripts and setting documents
+* 🧠 Automatic entity & relationship extraction into a Neo4j knowledge graph
+* 🔍 Hybrid Graph + Vector retrieval for canon-conflict validation
+* ⚖️ Canon Review classification beyond binary conflict detection (`NEW_CANON`, `CANON_UPDATE`, `POTENTIAL_PLOT`, etc.)
+* 📡 Server-Sent Events (SSE) streaming for ingestion & conflict-check progress
+* 🔐 JWT-based authentication (access/refresh tokens, email verification)
+* 🕸️ Entity & subgraph query APIs for exploring the world's canon graph
+
+---
+
+## Tech Stack
+
+### Language & Framework
+* Python
+* FastAPI
+
+### Data Pipeline & Storage
+* PostgreSQL — operational/service data (users, works, jobs, canon review status)
+* Neo4j — canon knowledge graph (entities, relationships, world rules)
+* Chroma DB — vector store for raw-text chunk embeddings and semantic search
+
+### AI & Retrieval
+* LLM-based entity/relationship extraction and canon-event judgment
+* Hybrid Graph + Vector retrieval (role-separated, not score-weighted by default)
+
+### Infra
+* Docker / Docker Compose
+* Streamlit (frontend)
+
+---
+
+## Prerequisites
+
+Before running this project, make sure the following are installed:
+
+* Docker
+* Docker Compose
+
+Create a `.env` file in the project root:
+
+```ini
+GRAPHRAG_API_KEY=your_llm_api_key
+LANGCHAIN_TRACING_V2=false
+LANGCHAIN_API_KEY=your_langchain_api_key
+LANGCHAIN_PROJECT=your_project_name
+LANGCHAIN_ENDPOINT=https://api.smith.langchain.com
+```
+
+---
+
+## How to Run
+
+### 1. Build the images
 
 ```bash
 docker compose build
 ```
 
-현재 빌드 대상 이미지는 다음과 같습니다.
+Build targets: `be-api-server:latest`, `be-frontend:latest`
 
-```text
-be-api-server:latest
-be-frontend:latest
-```
-
-### 실행
+### 2. Start the stack
 
 ```bash
 docker compose up -d
 ```
 
-서비스 포트:
+| Service | Container | Host Port | Description |
+|---|---|---|---|
+| api-server | story_api_server | 8001 | FastAPI backend |
+| db | story_postgres | 5432 | PostgreSQL |
+| neo4j | story_neo4j | 7474, 7687 | Neo4j HTTP/Bolt |
+| chroma | story_chroma | 8000 | ChromaDB |
+| frontend | story_frontend | 8501 | Streamlit |
 
-| Service | Container | Host Port | Container Port | Description |
-|---|---:|---:|---:|---|
-| api-server | story_api_server | 8001 | 8000 | FastAPI 백엔드 |
-| db | story_postgres | 5432 | 5432 | PostgreSQL |
-| neo4j | story_neo4j | 7474, 7687 | 7474, 7687 | Neo4j HTTP/Bolt |
-| chroma | story_chroma | 8000 | 8000 | ChromaDB |
-| frontend | story_frontend | 8501 | 8501 | Streamlit |
-
-API 서버 기본 URL:
-
-```text
-http://localhost:8001
-```
-
-FastAPI 문서:
+### 3. Open the API docs
 
 ```text
 http://localhost:8001/docs
 http://localhost:8001/redoc
 ```
 
-> 참고: `frontend` 서비스는 `streamlit run app.py`를 실행하도록 설정되어 있습니다. 현재 루트의 `app.py`가 없으면 컨테이너 실행 시 프론트엔드 서비스가 종료될 수 있습니다.
+> **Note:** The frontend container runs `streamlit run app.py`. If `app.py` is missing from the project root, the frontend service may exit on startup.
 
-## Environment
+---
 
-`docker-compose.yml`에서 주요 기본값을 제공합니다. LLM/Tracing 관련 값은 로컬 `.env`에 정의해서 Compose 변수 치환으로 전달합니다.
+## Project Structure
 
-```env
-GRAPHRAG_API_KEY=
-LANGCHAIN_TRACING_V2=
-LANGCHAIN_API_KEY=
-LANGCHAIN_PROJECT=
-LANGCHAIN_ENDPOINT=
+```text
+.
+├── app/
+│   ├── services/
+│   │   ├── rag_service.py
+│   │   ├── retrieval_service.py
+│   │   ├── graph_retriever.py
+│   │   ├── vector_retriever.py
+│   │   └── hybrid_retriever.py
+│   ├── application/
+│   │   └── services.py
+│   └── infra/
+│       ├── neo4j.py
+│       ├── vector_store.py
+│       └── embeddings.py
+├── docker-compose.yml
+└── README.md
 ```
+
+---
+
+## Expected Impact
+
+* Reduces manual continuity-checking time for writers and editors
+* Converts a growing body of manuscripts into a queryable, structured canon graph
+* Enables evidence-grounded conflict detection instead of blind LLM judgment
+* Distinguishes genuine canon conflicts from intentional plot twists, reducing false positives
+* Supports faster, more confident revision and editorial decisions
+
+---
+
+## Vision
+
+UniverseKeeper aims to give long-form fiction the same consistency guarantees that structured knowledge bases give technical documentation — turning scattered episode drafts and setting documents into a living, queryable canon graph, backed by traceable source evidence, so that writers can focus on storytelling instead of continuity bookkeeping.
+
+---
 
 ## API Reference
 
-인증이 필요한 API는 요청 헤더에 Access Token을 전달합니다.
+Authenticated endpoints require an access token in the request header:
 
-```http
+```
 Authorization: Bearer <access_token>
 ```
 
@@ -72,7 +159,7 @@ Authorization: Bearer <access_token>
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/` | No | API 서버 상태 확인 |
+| GET | `/` | No | Check API server status |
 
 Response:
 
@@ -89,14 +176,14 @@ Base path: `/api/v1/auth`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/email/send` | No | 회원가입 또는 비밀번호 재설정 이메일 인증 코드 발송 |
-| POST | `/login` | No | 로그인 후 Access/Refresh Token 발급 |
-| POST | `/logout` | Yes | 현재 사용자 로그아웃 |
-| POST | `/refresh` | No | Refresh Token으로 Access Token 재발급 |
-| POST | `/password/reset` | No | 이메일 인증 코드로 비밀번호 재설정 |
-| GET | `/me` | Yes | 현재 로그인 사용자 조회 |
+| POST | `/email/send` | No | Send a verification code for signup or password reset |
+| POST | `/login` | No | Log in and issue an access/refresh token |
+| POST | `/logout` | Yes | Log out the current user |
+| POST | `/refresh` | No | Reissue an access token using a refresh token |
+| POST | `/password/reset` | No | Reset a password using an email verification code |
+| GET | `/me` | Yes | Get the currently logged-in user |
 
-Request examples:
+**Request examples**
 
 `POST /api/v1/auth/email/send`
 
@@ -140,11 +227,11 @@ Base path: `/api/v1/users`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| POST | `/signup` | No | 회원가입 |
-| PUT | `/{userId}` | Yes | 사용자 이름 수정 |
-| DELETE | `/{userId}` | Yes | 사용자 삭제 |
+| POST | `/signup` | No | Sign up a new user |
+| PUT | `/{userId}` | Yes | Update a user's display name |
+| DELETE | `/{userId}` | Yes | Delete a user |
 
-Request examples:
+**Request examples**
 
 `POST /api/v1/users/signup`
 
@@ -152,7 +239,7 @@ Request examples:
 {
   "email": "user@example.com",
   "password": "password",
-  "user_name": "사용자",
+  "user_name": "User",
   "code": "123456"
 }
 ```
@@ -161,17 +248,17 @@ Request examples:
 
 ```json
 {
-  "user_name": "새 이름"
+  "user_name": "New Name"
 }
 ```
 
-User response:
+**User response**
 
 ```json
 {
   "user_id": 1,
   "email": "user@example.com",
-  "user_name": "사용자",
+  "user_name": "User",
   "role": "USER"
 }
 ```
@@ -182,20 +269,20 @@ Base path: `/api/v1`
 
 | Method | Path | Auth | Content-Type | Description |
 |---|---|---|---|---|
-| POST | `/workspace/ingest` | No | `multipart/form-data` | `.txt`, `.docx` 문서를 Episode로 저장한 뒤 GraphDB에 적재 |
-| POST | `/workspace/ingest/stream` | No | `multipart/form-data` | 문서 적재 진행률을 SSE로 스트리밍 |
+| POST | `/workspace/ingest` | No | `multipart/form-data` | Save a `.txt`/`.docx` document as an Episode and load it into the graph DB |
+| POST | `/workspace/ingest/stream` | No | `multipart/form-data` | Stream document ingestion progress via SSE |
 
-Form fields:
+**Form fields**
 
 | Field | Type | Required | Description |
-|---|---|---:|---|
-| file | file | Yes | 업로드할 `.txt` 또는 `.docx` 파일 |
-| work_id | integer | Yes | 그래프를 연결할 작품 ID |
-| episode_no | integer | No | 회차 번호. 기본값 `1` |
-| version | integer | No | 회차 버전. 기본값 `1` |
-| title | string | No | 에피소드 제목. 기본값은 파일명 |
+|---|---|---|---|
+| `file` | file | Yes | The `.txt` or `.docx` file to upload |
+| `work_id` | integer | Yes | ID of the work to attach the graph to |
+| `episode_no` | integer | No | Episode number (default: 1) |
+| `version` | integer | No | Episode version (default: 1) |
+| `title` | string | No | Episode title (default: file name) |
 
-Response:
+**Response**
 
 ```json
 {
@@ -215,16 +302,16 @@ Base path: `/api/v1`
 
 | Method | Path | Auth | Content-Type | Description |
 |---|---|---|---|---|
-| POST | `/conflict/check` | No | `multipart/form-data` | 업로드 문서를 기존 캐논/원문 근거와 비교해 충돌 여부 확인 |
-| POST | `/conflict/check/stream` | No | `multipart/form-data` | 충돌 검증 진행률을 SSE로 스트리밍 |
+| POST | `/conflict/check` | No | `multipart/form-data` | Check an uploaded document for conflicts against existing canon/source evidence |
+| POST | `/conflict/check/stream` | No | `multipart/form-data` | Stream conflict-validation progress via SSE |
 
-Form fields:
+**Form fields**
 
 | Field | Type | Required | Description |
-|---|---|---:|---|
-| file | file | Yes | 검증할 `.txt` 또는 `.docx` 파일 |
+|---|---|---|---|
+| `file` | file | Yes | The `.txt` or `.docx` file to validate |
 
-Response:
+**Response**
 
 ```json
 {
@@ -234,13 +321,13 @@ Response:
   "conflicts": [
     {
       "chunk_index": 0,
-      "chunk_text": "본문 chunk",
+      "chunk_text": "Body text chunk",
       "is_conflict": true,
-      "conflicting_sentence": "충돌 문장",
-      "evidence_text": "근거 문장",
+      "conflicting_sentence": "Conflicting sentence",
+      "evidence_text": "Evidence sentence",
       "evidence_location": "setting.txt - Chunk 1",
-      "reason": "충돌 사유",
-      "recommended_sentence": "권장 수정 문장",
+      "reason": "Reason for the conflict",
+      "recommended_sentence": "Recommended revision",
       "confidence_score": 0.87,
       "hallucination_rate": 0.12,
       "graph_visualization": {
@@ -258,44 +345,44 @@ Base path: `/api/v1`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/entities` | No | Neo4j에 저장된 엔티티 이름 목록 조회 |
-| GET | `/entities/{entity_name}` | No | 특정 엔티티 상세 정보와 관계 조회 |
-| GET | `/entities/{entity_name}/subgraph` | No | 특정 엔티티 주변 subgraph 조회 |
+| GET | `/entities` | No | List entity names stored in Neo4j |
+| GET | `/entities/{entity_name}` | No | Get details and relationships for a specific entity |
+| GET | `/entities/{entity_name}/subgraph` | No | Get the subgraph surrounding a specific entity |
 
-Entity detail response:
+**Entity detail response**
 
 ```json
 {
   "entity": {
-    "name": "이안 루벨",
+    "name": "Ian Rubel",
     "type": "Character",
-    "description": "기록자의 성흔을 가진 인물"
+    "description": "A character bearing the Chronicler's Stigma"
   },
   "relationships": [
     {
-      "source": "이안 루벨",
-      "target": "기록자의 성흔",
+      "source": "Ian Rubel",
+      "target": "Chronicler's Stigma",
       "description": "HAS_STIGMA"
     }
   ]
 }
 ```
 
-Subgraph response:
+**Subgraph response**
 
 ```json
 {
   "nodes": [
     {
-      "id": "이안 루벨",
-      "label": "이안 루벨",
+      "id": "Ian Rubel",
+      "label": "Ian Rubel",
       "properties": {}
     }
   ],
   "edges": [
     {
-      "source": "이안 루벨",
-      "target": "기록자의 성흔",
+      "source": "Ian Rubel",
+      "target": "Chronicler's Stigma",
       "label": "HAS_STIGMA",
       "properties": {}
     }
@@ -303,77 +390,58 @@ Subgraph response:
 }
 ```
 
-## Hybrid Graph-Vector Retrieval 구조 설명
+## Hybrid Graph-Vector Retrieval Architecture
 
-이 문서는 현재 프로젝트에서 사용하는 **GraphDB(Neo4j) + VectorDB 기반 Hybrid Retrieval** 구조를 README에 바로 붙여 넣을 수 있도록 정리한 문서입니다.
+This section documents the GraphDB (Neo4j) + VectorDB hybrid retrieval architecture currently used in the project, ready to be dropped directly into a README.
 
-> 주의: 여기서 말하는 Hybrid는 `BM25 + Vector` 방식의 전통적인 하이브리드 검색이라기보다, **Graph Retrieval + Vector Retrieval**을 결합한 구조입니다.
+> **Note:** "Hybrid" here does not refer to the classic BM25 + Vector hybrid search. It refers to a structure that combines **Graph Retrieval** and **Vector Retrieval**.
 
----
+### 1. Purpose
 
-## 1. 전체 목적
+The system performs the following pipeline over creative manuscripts and initial world-setting documents:
 
-본 시스템은 창작 원고와 초기 설정집을 기반으로 다음 작업을 수행합니다.
+1. Upload an initial setting document or episode manuscript
+2. Extract raw text and generate chunks
+3. Store raw text chunks in the VectorDB
+4. Extract candidate settings/relationships via LLM
+5. Store canon entities and relationships in the GraphDB
+6. On new episode uploads, query both the existing GraphDB and VectorDB
+7. Let the LLM judge canon events
+8. Present results to the user as a Canon Review
 
-1. 초기 설정 또는 회차 원고 업로드
-2. 원문 텍스트 추출 및 Chunk 생성
-3. VectorDB에 원문 Chunk 저장
-4. LLM을 통해 설정/관계 후보 추출
-5. GraphDB에 캐논 엔티티 및 관계 저장
-6. 새 회차 업로드 시 기존 GraphDB와 VectorDB를 함께 조회
-7. LLM이 캐논 이벤트를 판단
-8. 사용자에게 Canon Review 형태로 제공
+### 2. Role of Each Store
 
----
+**RDB**
 
-## 2. 저장소별 역할
+The RDB stores the normalized operational data needed to run the service, such as:
 
-### RDB
+- User information
+- Work information
+- Document information
+- Processing job information
+- Canon review status
+- Dashboard KPI cache
 
-RDB는 서비스 운영에 필요한 정규 데이터를 저장합니다.
+Recommended tables:
 
-예시:
+- `users`
+- `works`
+- `documents`
+- `processing_jobs`
+- `canon_reviews`
+- `work_stats`
 
-- 사용자 정보
-- 작품 정보
-- 문서 정보
-- 처리 Job 정보
-- Canon Review 상태
-- Dashboard KPI 캐시
+The RDB's core IDs (`work_id`, `document_id`, `job_id`, `user_id`) are shared across the other stores.
 
-추천 테이블:
+**VectorDB**
 
-```text
-users
-works
-documents
-processing_jobs
-canon_reviews
-work_stats
-```
+The VectorDB stores raw text chunks and their embeddings. Its role:
 
-RDB의 핵심 ID는 다음 저장소에 공통으로 전달됩니다.
+- Retrieving source evidence
+- Tracing the origin of episode sentences
+- Providing evidence for LLM judgments
 
-```text
-work_id
-document_id
-job_id
-user_id
-```
-
----
-
-### VectorDB
-
-VectorDB는 원문 Chunk와 Embedding을 저장합니다.
-
-역할:
-
-- 원문 근거 검색
-- 회차 문장 출처 추적
-- LLM 판단 근거 제공
-
-예시 metadata:
+Example metadata:
 
 ```json
 {
@@ -382,39 +450,33 @@ VectorDB는 원문 Chunk와 Embedding을 저장합니다.
   "document_id": 10,
   "job_id": "job_001",
   "chunk_index": 0,
-  "text": "이안은 기록자의 성흔을 가지고 있다."
+  "text": "Ian carries the Chronicler's Stigma."
 }
 ```
 
-VectorDB는 “현재 캐논의 진실”보다는 **원문 근거 저장소**에 가깝습니다.
+The VectorDB is best understood as a repository of source evidence rather than "the current truth of canon."
 
----
+**GraphDB**
 
-### GraphDB
+The GraphDB stores the canon structure of the work. Its role:
 
-GraphDB는 작품 내 캐논 구조를 저장합니다.
+- Storing entities such as characters, locations, organizations, and abilities
+- Storing relationships between characters
+- Storing world-building rules
+- Managing the currently active canon
 
-역할:
-
-- 인물, 장소, 조직, 능력 등 엔티티 저장
-- 인물 간 관계 저장
-- 세계관 규칙 저장
-- 현재 활성 캐논 관리
-
-예시:
+Example:
 
 ```cypher
 (:Entity {
   id: "entity_ian",
   work_id: 1,
-  name: "이안 루벨",
+  name: "Ian Rubel",
   type: "Character",
   status: "ACTIVE"
 })
-```
 
-```cypher
-(:Entity {name: "이안 루벨"})
+(:Entity {name: "Ian Rubel"})
 -[:RELATION {
   id: "rel_001",
   work_id: 1,
@@ -423,98 +485,78 @@ GraphDB는 작품 내 캐논 구조를 저장합니다.
   source_document_id: 10,
   source_chunk_id: "chunk_001"
 }]->
-(:Entity {name: "기록자의 성흔"})
+(:Entity {name: "Chronicler's Stigma"})
 ```
 
-GraphDB는 **현재 캐논 상태를 표현하는 저장소**입니다.
+The GraphDB represents the current state of canon.
 
----
+### 3. Retrieval Flow
 
-## 3. Retrieval 흐름
-
-현재 구조는 다음과 같습니다.
-
-```text
-새 회차 업로드
-↓
-텍스트 추출
-↓
-Chunk 생성
-↓
-VectorDB 저장
-↓
-LLM 설정 후보 추출
-↓
-GraphDB에서 관련 캐논 조회
-↓
-VectorDB에서 관련 원문 Chunk 조회
-↓
-LLM 판단
-↓
-Canon Review 생성
+```
+New episode uploaded
+        ↓
+Text extraction
+        ↓
+Chunk generation
+        ↓
+Store in VectorDB
+        ↓
+LLM extracts candidate settings
+        ↓
+Query related canon from GraphDB
+        ↓
+Query related source chunks from VectorDB
+        ↓
+LLM judgment
+        ↓
+Canon Review generated
 ```
 
----
+### 4. Graph Retrieval vs. Vector Retrieval
 
-## 4. Graph Retrieval과 Vector Retrieval의 역할 차이
+**Graph Retrieval**
 
-### Graph Retrieval
+The GraphDB is queried for structured canon relationships.
 
-GraphDB에서는 구조화된 캐논 관계를 조회합니다.
+Example query: *"What is Ian Rubel's stigma?"*
 
-예시 질의:
+GraphDB result:
 
-```text
-이안 루벨의 성흔은 무엇인가?
+```
+Ian Rubel - HAS_STIGMA -> Chronicler's Stigma
+Chronicler's Stigma - HAS_ABILITY -> Perfect recall of scenes within 24 hours
 ```
 
-GraphDB 조회 결과:
+Graph Retrieval excels at finding:
 
-```text
-이안 루벨 - HAS_STIGMA -> 기록자의 성흔
-기록자의 성흔 - HAS_ABILITY -> 24시간 이내 장면 재현
+- Character relationships
+- Affiliations
+- Ability relationships
+- World-building rules
+- The currently active canon
+
+**Vector Retrieval**
+
+The VectorDB is searched for raw text chunks.
+
+Example query: *"Ian Rubel's stigma ability"*
+
+VectorDB result:
+
+```
+"The Chronicler's Stigma. The ability to perfectly reproduce a scene from within the last 24 hours."
 ```
 
-Graph Retrieval은 다음 정보를 찾는 데 강합니다.
+Vector Retrieval excels at finding:
 
-- 인물 관계
-- 소속 관계
-- 능력 관계
-- 세계관 규칙
-- 현재 활성 캐논
+- Source evidence
+- Sentence-level provenance
+- The actual context in which a setting appeared
+- Evidence sentences required for LLM judgment
 
----
+### 5. Result Weighting
 
-### Vector Retrieval
-
-VectorDB에서는 원문 Chunk를 검색합니다.
-
-예시 질의:
-
-```text
-이안 루벨의 성흔 능력
-```
-
-VectorDB 검색 결과:
-
-```text
-"기록자의 성흔. 24시간 이내의 장면을 완벽하게 재현할 수 있는 능력."
-```
-
-Vector Retrieval은 다음 정보를 찾는 데 강합니다.
-
-- 원문 근거
-- 문장 단위 출처
-- 설정이 등장한 실제 문맥
-- LLM 판단에 필요한 증거 문장
-
----
-
-## 5. 검색 결과 비율
-
-현재 구조에서 GraphDB와 VectorDB가 단순히 각각 조회되어 LLM에 함께 전달되는 방식이라면, 명시적인 수치 비율은 없습니다.
-
-즉, 다음과 같은 방식입니다.
+In the current architecture, GraphDB and VectorDB results are queried independently and passed to the LLM together — there is no explicit numeric weighting:
 
 ```python
 graph_results = graph_retriever.retrieve(query)
@@ -526,86 +568,68 @@ context = {
 }
 ```
 
-이 경우 결과 비율은 다음처럼 해석합니다.
+In this setup, the split can be interpreted as:
 
-```text
-GraphDB: 캐논 후보 및 구조 조회
-VectorDB: 원문 근거 조회
-LLM: 두 결과를 함께 보고 최종 판단
-```
+- **GraphDB**: retrieves canon candidates and structure
+- **VectorDB**: retrieves source evidence
+- **LLM**: reviews both results and makes the final judgment
 
-따라서 이 구조는 점수 기반 가중 합산이라기보다 **역할 분리형 Hybrid Retrieval**입니다.
+This is therefore best described as a **role-separated hybrid retrieval** rather than a score-weighted combination.
 
----
+### 6. If Weighting Is Introduced
 
-## 6. 가중치를 둘 경우
-
-추후 검색 결과를 하나의 Ranking으로 합치려면 아래처럼 score를 정의할 수 있습니다.
+If retrieval results are later combined into a single ranking, a score can be defined as:
 
 ```python
 final_score = graph_score * 0.7 + vector_score * 0.3
 ```
 
-추천 초기값:
+Recommended starting values:
 
-```text
-Graph Weight: 0.7
-Vector Weight: 0.3
-```
+- Graph weight: 0.7
+- Vector weight: 0.3
 
-이유:
+Rationale:
 
-- GraphDB는 현재 캐논을 담고 있음
-- VectorDB는 그 캐논의 원문 근거를 제공함
-- 설정 충돌/관계 변화 판단에서는 현재 캐논 구조가 더 중요함
+- The GraphDB holds the current canon
+- The VectorDB provides the source evidence for that canon
+- Current canon structure matters more when judging setting conflicts or relationship changes
 
-다만 검색 목적이 “원문 근거 찾기”라면 비율을 반대로 둘 수 있습니다.
+However, if the retrieval goal is "finding source evidence," the ratio can be inverted:
 
-```text
-Graph Weight: 0.3
-Vector Weight: 0.7
-```
+- Graph weight: 0.3
+- Vector weight: 0.7
 
----
+### 7. Canon Review Judgment Types
 
-## 7. Canon Review 판단 타입
+Treating every discrepancy as a "conflict" produces too many false positives in creative writing. It is therefore recommended to manage the final judgment as a `canon_event` rather than a single `conflict` flag.
 
-창작물에서는 무조건 충돌로 판단하면 오탐이 많아집니다.
+Recommended types:
 
-따라서 최종 판단 결과는 `conflict` 하나로 두지 않고 `canon_event`로 관리하는 것을 권장합니다.
+- `CONFLICT`
+- `NEW_CANON`
+- `NEW_RELATION`
+- `CANON_UPDATE`
+- `SUPPORT`
+- `POTENTIAL_PLOT`
+- `INSUFFICIENT`
 
-추천 타입:
-
-```text
-CONFLICT
-NEW_CANON
-NEW_RELATION
-CANON_UPDATE
-SUPPORT
-POTENTIAL_PLOT
-INSUFFICIENT
-```
-
-예시:
+Example:
 
 ```json
 {
   "event_type": "POTENTIAL_PLOT",
-  "summary": "성흔은 하나만 존재한다는 규칙과 다른 가능성을 암시합니다.",
-  "source_sentence": "성흔은 하나만 존재한다는 증거는 없다",
+  "summary": "Hints at a possibility contrary to the rule that only one stigma can exist.",
+  "source_sentence": "There is no evidence that only one stigma can exist.",
   "status": "PENDING"
 }
 ```
 
----
+### 8. Where to Look in the Codebase
 
-## 8. 참조해야 하는 파일 위치
+Check the following file locations first when working on retrieval:
 
-현재 프로젝트에서 실제 구현 파일은 다음 이름을 우선 확인하면 됩니다.
-
-### Retrieval 관련
-
-```text
+```
 app/
 ├── services/
 │   ├── rag_service.py
@@ -615,9 +639,9 @@ app/
 │   └── hybrid_retriever.py
 ```
 
-또는
+or
 
-```text
+```
 app/
 ├── application/
 │   └── services.py
@@ -627,50 +651,32 @@ app/
 │   └── embeddings.py
 ```
 
-확인할 키워드:
+Keywords to search for:
 
-```text
-graph_results
-vector_results
-graph_context
-vector_context
-combined_score
-rerank
-weight
-retrieve
-similarity_search
-neo4j
-cypher
-```
+- `graph_results`
+- `vector_results`
+- `graph_context`
+- `vector_context`
+- `combined_score`
+- `rerank`
+- `weight`
+- `retrieve`
+- `similarity_search`
+- `neo4j`
+- `cypher`
 
----
+### 9. One-Line Summary for the README
 
-## 9. README에 적을 수 있는 한 줄 요약
+> This project queries the current canon structure of a work via GraphDB, retrieves raw-text chunk evidence via VectorDB, and uses an LLM to generate Canon Reviews from both contexts combined — a Graph-Vector hybrid retrieval architecture.
 
-```text
-본 프로젝트는 GraphDB를 통해 현재 작품의 캐논 구조를 조회하고,
-VectorDB를 통해 원문 Chunk 근거를 검색한 뒤,
-LLM이 두 컨텍스트를 함께 사용하여 Canon Review를 생성하는
-Graph-Vector Hybrid Retrieval 구조를 사용한다.
-```
+### 10. Current Recommendation
 
----
+At this stage, forcing a fixed score-based ratio is unnecessary; the simplest and most stable architecture is:
 
-## 10. 현재 추천 결론
+- **GraphDB** = query the current canon
+- **VectorDB** = query source evidence
+- **LLM** = judge the canon event
 
-현재 단계에서는 점수 기반 비율을 억지로 넣기보다 다음 구조가 가장 단순하고 안정적입니다.
+Rather than writing "Graph 70% / Vector 30%" as a fixed number in the README, it is more accurate to describe it as:
 
-```text
-GraphDB = 현재 캐논 조회
-VectorDB = 원문 근거 조회
-LLM = 캐논 이벤트 판단
-```
-
-따라서 README에는 “Graph 70%, Vector 30%”처럼 고정 수치를 쓰기보다,
-
-```text
-GraphDB는 판단 대상이 되는 캐논 구조를 제공하고,
-VectorDB는 판단 근거가 되는 원문 Chunk를 제공한다.
-```
-
-라고 설명하는 것이 가장 정확합니다.
+> The GraphDB provides the canon structure being evaluated, and the VectorDB provides the source-text chunks used as evidence for that evaluation.
